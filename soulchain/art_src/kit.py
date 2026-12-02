@@ -1,0 +1,488 @@
+"""
+Shared toolkit for building the Soul Chain heroes in Blender (run headless).
+
+Everything is made from code: simple shapes (spheres, tubes, boxes) are
+combined into stylized low-poly characters, all sharing ONE skeleton so every
+animation works on every hero.
+
+Coordinate system (Blender): Z is up, the character faces -Y, and +X is the
+character's LEFT side ("L" bones). 1 unit = 1 metre.
+"""
+import math
+
+import bmesh
+import bpy
+from mathutils import Euler, Matrix, Quaternion, Vector
+
+# ---------------------------------------------------------------------------
+# Scene
+# ---------------------------------------------------------------------------
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _materials.clear()
+    bpy.context.scene.render.fps = 30
+
+
+def link(obj):
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# Materials (simple coloured, slightly rough "hand-painted" look)
+# ---------------------------------------------------------------------------
+_materials = {}
+
+
+def to_linear(c):
+    """Colours are written as you'd pick them in a paint program (sRGB);
+    Blender and Godot store them in linear light."""
+    return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
+
+
+def mat(name, color, rough=0.65, metal=0.0, emit=0.0):
+    """A colour material. `color` is (r, g, b) 0..1 as picked in a paint program."""
+    if name in _materials:
+        return _materials[name]
+    color = to_linear(color)
+    m = bpy.data.materials.new(name)
+    try:
+        m.use_nodes = True
+    except AttributeError:
+        pass
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Roughness"].default_value = rough
+    bsdf.inputs["Metallic"].default_value = metal
+    if emit > 0.0:
+        bsdf.inputs["Emission Color"].default_value = (*color, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = emit
+    m.diffuse_color = (*color, 1.0)
+    _materials[name] = m
+    return m
+
+
+# ---------------------------------------------------------------------------
+# Building blocks. Each returns a mesh object placed in the scene.
+# ---------------------------------------------------------------------------
+
+def _finish(bm, name, material, smooth=True):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for p in me.polygons:
+        p.use_smooth = smooth
+    me.materials.append(material)
+    return link(bpy.data.objects.new(name, me))
+
+
+def _aim_matrix(a, b):
+    """Matrix that places a unit shape built along Z (from -0.5 to 0.5) between points a and b."""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    rot = Vector((0, 0, 1)).rotation_difference(d.normalized()).to_matrix().to_4x4()
+    return Matrix.Translation((a + b) * 0.5) @ rot
+
+
+def sphere(name, center, radius, material, segs=16, rings=10, smooth=True, rot=(0, 0, 0)):
+    """Ellipsoid. radius can be a number or (rx, ry, rz)."""
+    if isinstance(radius, (int, float)):
+        radius = (radius, radius, radius)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=rings, radius=1.0)
+    m = Matrix.Translation(center) @ Euler([math.radians(r) for r in rot]).to_matrix().to_4x4() \
+        @ Matrix.Diagonal((*radius, 1.0))
+    bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+    return _finish(bm, name, material, smooth)
+
+
+def tube(name, a, b, r1, r2, material, segs=12, smooth=True, caps=True, squash=(1.0, 1.0)):
+    """Tapered cylinder from point a (radius r1) to point b (radius r2)."""
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=caps, cap_tris=False, segments=segs,
+                          radius1=r1, radius2=r2, depth=1.0)
+    length = (Vector(b) - Vector(a)).length
+    m = _aim_matrix(a, b) @ Matrix.Diagonal((squash[0], squash[1], length, 1.0))
+    bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+    return _finish(bm, name, material, smooth)
+
+
+def box(name, center, size, material, bevel=0.02, rot=(0, 0, 0), smooth=False):
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    if bevel > 0:
+        rel = bevel / max(min(size), 0.001)
+        bmesh.ops.bevel(bm, geom=bm.edges[:] + bm.verts[:], offset=min(rel, 0.45), segments=2,
+                        affect='EDGES', profile=0.5)
+    m = Matrix.Translation(center) @ Euler([math.radians(r) for r in rot]).to_matrix().to_4x4() \
+        @ Matrix.Diagonal((*size, 1.0))
+    bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+    return _finish(bm, name, material, smooth)
+
+
+def torus(name, center, major, minor, material, segs=24, rings=8, rot=(0, 0, 0), scale=(1, 1, 1)):
+    bm = bmesh.new()
+    verts = []
+    for i in range(segs):
+        u = 2 * math.pi * i / segs
+        ring = []
+        for j in range(rings):
+            v = 2 * math.pi * j / rings
+            x = (major + minor * math.cos(v)) * math.cos(u)
+            y = (major + minor * math.cos(v)) * math.sin(u)
+            z = minor * math.sin(v)
+            ring.append(bm.verts.new((x, y, z)))
+        verts.append(ring)
+    for i in range(segs):
+        for j in range(rings):
+            a = verts[i][j]
+            b = verts[(i + 1) % segs][j]
+            c = verts[(i + 1) % segs][(j + 1) % rings]
+            d = verts[i][(j + 1) % rings]
+            bm.faces.new((a, b, c, d))
+    m = Matrix.Translation(center) @ Euler([math.radians(r) for r in rot]).to_matrix().to_4x4() \
+        @ Matrix.Diagonal((*scale, 1.0))
+    bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+    return _finish(bm, name, material, True)
+
+
+def lathe(name, profile, material, segs=20, center=(0, 0, 0), smooth=True, scale_xy=(1, 1)):
+    """Spins a side profile [(radius, z), ...] around the Z axis (skirts, hats, robes)."""
+    bm = bmesh.new()
+    rings = []
+    for (r, z) in profile:
+        ring = []
+        for i in range(segs):
+            u = 2 * math.pi * i / segs
+            ring.append(bm.verts.new((center[0] + r * math.cos(u) * scale_xy[0],
+                                      center[1] + r * math.sin(u) * scale_xy[1],
+                                      center[2] + z)))
+        rings.append(ring)
+    for k in range(len(rings) - 1):
+        for i in range(segs):
+            a, b = rings[k][i], rings[k][(i + 1) % segs]
+            c, d = rings[k + 1][(i + 1) % segs], rings[k + 1][i]
+            bm.faces.new((a, b, c, d))
+    # close a top point / bottom point when radius is ~0
+    return _finish(bm, name, material, smooth)
+
+
+def skin_body(name, points, edges, radii, material, subdiv=2, root=0):
+    """Smooth organic shape grown around a stick figure (Blender's Skin modifier).
+    points: list of (x, y, z); edges: pairs of indices; radii: (rx, ry) per point."""
+    me = bpy.data.meshes.new(name + "_skel")
+    me.from_pydata(points, edges, [])
+    obj = link(bpy.data.objects.new(name, me))
+    obj.modifiers.new("skin", 'SKIN')
+    sv = me.skin_vertices[0].data
+    for i, r in enumerate(radii):
+        sv[i].radius = r
+    sv[root].use_root = True
+    sub = obj.modifiers.new("subd", 'SUBSURF')
+    sub.levels = subdiv
+    sub.render_levels = subdiv
+    return bake_modifiers(obj, material)
+
+
+def bake_modifiers(obj, material=None):
+    """Turns an object with modifiers into a plain mesh object."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = obj.evaluated_get(dg)
+    me = bpy.data.meshes.new_from_object(ev)
+    name = obj.name
+    bpy.data.objects.remove(obj)
+    new = link(bpy.data.objects.new(name, me))
+    for p in me.polygons:
+        p.use_smooth = True
+    if material:
+        me.materials.clear()
+        me.materials.append(material)
+    return new
+
+
+def join(name, objs):
+    """Merge several mesh objects (keeps each part's material)."""
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    objs[0].name = name
+    return objs[0]
+
+
+def mirror_x(obj, name=None):
+    """A copy of obj mirrored to the other side of the body."""
+    me = obj.data.copy()
+    me.transform(Matrix.Diagonal((-1, 1, 1, 1)))
+    me.flip_normals()
+    new = link(bpy.data.objects.new(name or obj.name + "_m", me))
+    return new
+
+
+# ---------------------------------------------------------------------------
+# Skeleton (shared by every hero)
+# ---------------------------------------------------------------------------
+
+def body_points(build=1.0):
+    """Key joint positions. `build` widens shoulders/chest for bulkier heroes."""
+    s = 0.19 * build
+    arm_dir = Vector((math.cos(math.radians(45)), 0, -math.sin(math.radians(45))))  # A-pose
+    P = {
+        "root": Vector((0, 0, 0)),
+        "pelvis": Vector((0, 0, 0.98)),
+        "spine": Vector((0, 0, 1.12)),
+        "chest": Vector((0, 0, 1.27)),
+        "neck": Vector((0, 0, 1.47)),
+        "head": Vector((0, 0, 1.57)),
+        "head_top": Vector((0, 0, 1.80)),
+    }
+    for side, sx in (("L", 1), ("R", -1)):
+        sh = Vector((sx * s, 0, 1.43))
+        d = Vector((sx * arm_dir.x, 0, arm_dir.z))
+        P["clav." + side] = Vector((sx * 0.035, 0, 1.42))
+        P["shoulder." + side] = sh
+        P["elbow." + side] = sh + d * 0.29
+        P["wrist." + side] = sh + d * 0.55
+        P["hand_tip." + side] = sh + d * 0.72
+        P["hip." + side] = Vector((sx * 0.095, 0, 0.94))
+        P["knee." + side] = Vector((sx * 0.105, -0.01, 0.52))
+        P["ankle." + side] = Vector((sx * 0.11, 0.02, 0.09))
+        P["ball." + side] = Vector((sx * 0.115, -0.10, 0.03))
+        P["toe." + side] = Vector((sx * 0.115, -0.18, 0.03))
+    return P
+
+
+# (bone, head point, tail point, parent)
+BONES = [
+    ("Root", "root", "pelvis_low", None),
+    ("Hips", "pelvis", "spine", "Root"),
+    ("Spine", "spine", "chest", "Hips"),
+    ("Chest", "chest", "neck", "Spine"),
+    ("Neck", "neck", "head", "Chest"),
+    ("Head", "head", "head_top", "Neck"),
+]
+for _s in ("L", "R"):
+    BONES += [
+        ("Shoulder." + _s, "clav." + _s, "shoulder." + _s, "Chest"),
+        ("UpperArm." + _s, "shoulder." + _s, "elbow." + _s, "Shoulder." + _s),
+        ("LowerArm." + _s, "elbow." + _s, "wrist." + _s, "UpperArm." + _s),
+        ("Hand." + _s, "wrist." + _s, "hand_tip." + _s, "LowerArm." + _s),
+        ("UpperLeg." + _s, "hip." + _s, "knee." + _s, "Hips"),
+        ("LowerLeg." + _s, "knee." + _s, "ankle." + _s, "UpperLeg." + _s),
+        ("Foot." + _s, "ankle." + _s, "ball." + _s, "LowerLeg." + _s),
+        ("Toes." + _s, "ball." + _s, "toe." + _s, "Foot." + _s),
+    ]
+
+DEFORM = [b[0] for b in BONES if b[0] != "Root"]
+
+
+def build_armature(P, name="Armature"):
+    P = dict(P)
+    P["pelvis_low"] = Vector((0, 0, 0.25))
+    arm_data = bpy.data.armatures.new(name)
+    arm = link(bpy.data.objects.new(name, arm_data))
+    bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = arm_data.edit_bones
+    for (bname, h, t, parent) in BONES:
+        b = eb.new(bname)
+        b.head = P[h]
+        b.tail = P[t]
+        b.roll = 0.0
+        if parent:
+            b.parent = eb[parent]
+            b.use_connect = False
+        b.use_deform = bname != "Root"
+    bpy.ops.object.mode_set(mode='OBJECT')
+    segs = {}
+    for b in arm_data.bones:
+        segs[b.name] = (b.head_local.copy(), b.tail_local.copy())
+    arm["segments"] = 0  # marker
+    return arm, segs
+
+
+# ---------------------------------------------------------------------------
+# Skinning: decide which bones move each vertex.
+# ---------------------------------------------------------------------------
+
+def _seg_dist(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-9)))
+    return (a + ab * t - p).length
+
+
+def _allowed(bone, co):
+    """Keeps left-side vertices off right-side bones (and vice versa), arms off legs, etc."""
+    if bone.endswith(".L") and co.x < -0.03:
+        return False
+    if bone.endswith(".R") and co.x > 0.03:
+        return False
+    arm_bone = any(bone.startswith(n) for n in ("Shoulder", "UpperArm", "LowerArm", "Hand"))
+    leg_bone = any(bone.startswith(n) for n in ("UpperLeg", "LowerLeg", "Foot", "Toes"))
+    if arm_bone and co.z < 0.95:
+        return False
+    if leg_bone and co.z > 1.08:
+        return False
+    if bone in ("Neck", "Head") and co.z < 1.36:
+        return False
+    return True
+
+
+def skin(obj, arm, segs, rigid=None, only=None, sharp=4.0):
+    """Binds a mesh to the skeleton.
+    rigid: bone name -> the whole piece moves with that one bone (helmets, weapons...).
+    only: list of bones the piece may follow (e.g. a cape only follows the spine).
+    sharp: higher = each vertex sticks more to its nearest bone."""
+    for b in DEFORM:
+        obj.vertex_groups.new(name=b)
+    groups = {g.name: g for g in obj.vertex_groups}
+    mw = obj.matrix_world
+    for v in obj.data.vertices:
+        if rigid:
+            groups[rigid].add([v.index], 1.0, 'REPLACE')
+            continue
+        co = mw @ v.co
+        scores = []
+        for b in (only or DEFORM):
+            if not _allowed(b, co):
+                continue
+            d = _seg_dist(co, *segs[b])
+            scores.append((1.0 / (d * d + 1e-4) ** (sharp / 2.0), b))
+        scores.sort(reverse=True)
+        scores = scores[:3]
+        total = sum(s for s, _ in scores) or 1.0
+        for s, b in scores:
+            w = s / total
+            if w > 0.04:
+                groups[b].add([v.index], w, 'REPLACE')
+    mod = obj.modifiers.new("Armature", 'ARMATURE')
+    mod.object = arm
+    obj.parent = arm
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# Animation helpers.
+# Poses are written as rotations in the skeleton's REST frame:
+#   X axis = pitch (positive leans the spine forward; negative swings
+#            legs/arms forward; positive bends knees back),
+#   Y axis = roll  (negative raises the LEFT arm outward, positive the right),
+#   Z axis = twist / turn.
+# ---------------------------------------------------------------------------
+
+def new_action(arm, name):
+    act = bpy.data.actions.new(name)
+    act.use_fake_user = True
+    if arm.animation_data is None:
+        arm.animation_data_create()
+    arm.animation_data.action = act
+    return act
+
+
+class Aim:
+    """Pose value meaning "point this bone in this direction" (skeleton space:
+    +X = character's left, -Y = forward, +Z = up), optionally twisted (degrees)
+    around that direction. Much easier to write than raw rotation angles."""
+    def __init__(self, x, y, z, twist=0.0):
+        self.dir = Vector((x, y, z)).normalized()
+        self.twist = twist
+
+
+class Point:
+    """Pose value for a HAND: turn the wrist so the held weapon points in this
+    direction (weapons are built pointing forward, -Y, in the rest pose)."""
+    REST_AXIS = Vector((0, -1, 0))
+
+    def __init__(self, x, y, z):
+        self.dir = Vector((x, y, z)).normalized()
+
+
+def key_pose(arm, frame, pose, bones):
+    """pose: {bone: (x_deg, y_deg, z_deg) or Aim(...)} plus optional "_hips": (dx, dy, dz).
+    A tuple rotates the bone relative to its parent; an Aim points it in an
+    absolute direction. bones: every bone used in this action (others rest)."""
+    total = {}  # bone -> its full rotation away from rest, in skeleton space
+    order = [b[0] for b in BONES]  # parents always come before children
+    for bname in order:
+        parent = arm.data.bones[bname].parent
+        parent_total = total[parent.name] if parent else Quaternion()
+        rest = arm.data.bones[bname].matrix_local.to_quaternion()
+        value = pose.get(bname, (0, 0, 0))
+        if isinstance(value, Point):
+            now = parent_total @ Point.REST_AXIS
+            relative = parent_total.inverted() @ now.rotation_difference(value.dir) @ parent_total
+        elif isinstance(value, Aim):
+            rest_dir = (arm.data.bones[bname].tail_local - arm.data.bones[bname].head_local).normalized()
+            mine = rest_dir.rotation_difference(value.dir)
+            if value.twist:
+                mine = Quaternion(value.dir, math.radians(value.twist)) @ mine
+            relative = parent_total.inverted() @ mine
+        else:
+            relative = Euler([math.radians(a) for a in value], 'XYZ').to_quaternion()
+        total[bname] = parent_total @ relative
+        if bname in bones:
+            pb = arm.pose.bones[bname]
+            pb.rotation_mode = 'QUATERNION'
+            pb.rotation_quaternion = rest.inverted() @ relative @ rest
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+    pb = arm.pose.bones["Hips"]
+    rest = arm.data.bones["Hips"].matrix_local.to_quaternion()
+    off = Vector(pose.get("_hips", (0, 0, 0)))
+    pb.location = rest.inverted() @ off
+    pb.keyframe_insert("location", frame=frame)
+
+
+def stash(arm, act, cyclic=False):
+    """Stores the action in its own NLA track so the exporter writes it out."""
+    if cyclic:
+        try:
+            for fc in _fcurves(act):
+                fc.modifiers.new('CYCLES')
+        except Exception:
+            pass
+    track = arm.animation_data.nla_tracks.new()
+    track.name = act.name
+    track.strips.new(act.name, int(act.frame_range[0]), act)
+    track.mute = True
+    arm.animation_data.action = None
+
+
+def _fcurves(act):
+    if hasattr(act, "fcurves") and len(getattr(act, "fcurves", [])) > 0:
+        return list(act.fcurves)
+    out = []
+    for layer in getattr(act, "layers", []):
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                out += list(bag.fcurves)
+    return out
+
+
+def animate(arm, name, keys, length, cyclic=False):
+    """keys: list of (frame, pose). Frames start at 1."""
+    act = new_action(arm, name)
+    bones = set()
+    for _, p in keys:
+        bones |= {b for b in p if not b.startswith("_")}
+    bones = sorted(bones | {"Hips"})
+    for frame, p in keys:
+        key_pose(arm, frame, p, bones)
+    act.frame_range = (1, length)
+    stash(arm, act, cyclic)
+    return act
+
+
+def export_glb(path):
+    bpy.ops.export_scene.gltf(
+        filepath=path,
+        export_format='GLB',
+        export_animation_mode='NLA_TRACKS',
+        export_force_sampling=True,
+        export_apply=False,
+        export_yup=True,
+        export_skins=True,
+        export_morph=False,
+    )

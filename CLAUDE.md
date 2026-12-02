@@ -1,3 +1,5 @@
+> **The new project is in `soulchain/`** (fresh start; see `soulchain/CLAUDE.md`). The notes below are for the original prototype in this folder.
+
 # Notes for Claude
 
 - Godot 4.7, GDScript. The owner is new to programming: Claude writes the code, so keep things readable and explain changes in plain language.
