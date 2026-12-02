@@ -17,7 +17,8 @@ so every detail can be changed by editing text:
 | Mage | Robe with gold trim, tall collar, pointed hat, full white beard | Staff with a glowing crystal and floating shards |
 | Rogue | Dark leathers, draped hood and mask with scarf tails, half-cape, thigh knives | Twin daggers |
 
-All four share **one skeleton**, so every animation works on every hero.
+Bodies are sculpted with muscle definition (pecs, abs, shoulders, arms,
+legs) and armour/clothing is shaped to the body. All four share **one skeleton**, so every animation works on every hero.
 Animations: Idle, Run, Attack, Attack2, Cast, Hit, Death.
 
 ### Check a design

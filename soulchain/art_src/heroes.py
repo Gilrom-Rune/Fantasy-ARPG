@@ -26,8 +26,10 @@ SKIN = (0.87, 0.65, 0.52)
 # Shared body
 # ---------------------------------------------------------------------------
 
-def make_body(P, suit, build=1.0):
-    """The base body (an undersuit in the hero's colour) grown around the skeleton."""
+def make_body(P, suit, build=1.0, muscle=1.0):
+    """The base body (an undersuit in the hero's colour) grown around the
+    skeleton, then sculpted with muscles. muscle: 0 = smooth, 1 = athletic,
+    1.4 = heavily muscled."""
     pts, edges, radii = [], [], []
 
     def add(p, r, link_to=None):
@@ -39,44 +41,103 @@ def make_body(P, suit, build=1.0):
         return i
 
     w = build
-    pelvis = add(P["pelvis"], (0.15 * w, 0.10))
-    waist = add(Vector((0, 0, 1.10)), (0.13 * w, 0.09), pelvis)
-    chest = add(Vector((0, 0, 1.27)), (0.165 * w, 0.11), waist)
-    upper = add(Vector((0, 0, 1.39)), (0.15 * w, 0.10), chest)
-    neck = add(Vector((0, 0, 1.49)), 0.05, upper)
+    # V-shaped torso: broad chest and shoulders, narrow waist.
+    pelvis = add(P["pelvis"], (0.145 * w, 0.10))
+    waist = add(Vector((0, 0, 1.10)), (0.122 * w, 0.088), pelvis)
+    chest = add(Vector((0, 0, 1.27)), (0.172 * w, 0.112), waist)
+    upper = add(Vector((0, 0, 1.39)), (0.162 * w, 0.104), chest)
+    neck = add(Vector((0, 0, 1.49)), 0.052, upper)
     add(Vector((0, -0.005, 1.56)), 0.047, neck)
     for s in ("L", "R"):
         sx = 1 if s == "L" else -1
-        clav = add(Vector((sx * 0.11 * w, 0, 1.42)), 0.065, upper)
-        sh = add(P["shoulder." + s], 0.062, clav)
-        mid = add(P["shoulder." + s].lerp(P["elbow." + s], 0.5), 0.055, sh)
-        el = add(P["elbow." + s], 0.045, mid)
-        fa = add(P["elbow." + s].lerp(P["wrist." + s], 0.4), 0.046, el)
+        clav = add(Vector((sx * 0.115 * w, 0, 1.425)), 0.066, upper)
+        sh = add(P["shoulder." + s], 0.068 * w, clav)
+        mid = add(P["shoulder." + s].lerp(P["elbow." + s], 0.5), 0.059 * w, sh)
+        el = add(P["elbow." + s], 0.044, mid)
+        fa = add(P["elbow." + s].lerp(P["wrist." + s], 0.3), 0.051 * w, el)
         add(P["wrist." + s], 0.034, fa)
-        hip = add(P["hip." + s], 0.085 * w, pelvis)
-        th = add(P["hip." + s].lerp(P["knee." + s], 0.45), 0.078 * w, hip)
-        kn = add(P["knee." + s], 0.055, th)
-        calf = add(P["knee." + s].lerp(P["ankle." + s], 0.3) + Vector((0, 0.01, 0)), 0.058, kn)
-        an = add(P["ankle." + s], 0.040, calf)
+        hip = add(P["hip." + s], 0.088 * w, pelvis)
+        th = add(P["hip." + s].lerp(P["knee." + s], 0.4), 0.086 * w, hip)
+        kn = add(P["knee." + s], 0.054, th)
+        calf = add(P["knee." + s].lerp(P["ankle." + s], 0.3) + Vector((0, 0.01, 0)), 0.062 * w, kn)
+        an = add(P["ankle." + s], 0.038, calf)
         ball = add(P["ball." + s], (0.045, 0.035), an)
         add(P["toe." + s] + Vector((0, 0, -0.005)), (0.038, 0.028), ball)
-    return kit.skin_body("Body", pts, edges, radii, suit, subdiv=2)
+    body = kit.skin_body("Body", pts, edges, radii, suit, subdiv=3)
+    if muscle > 0:
+        kit.sculpt(body, body_muscles(P, w, muscle))
+    return body
 
 
-def make_head(P, skin_mat, eye_mat, brow_mat=None):
-    """Head, jaw, nose, ears and eyes. Returns the pieces (all follow the Head bone)."""
+def body_muscles(P, w=1.0, m=1.0):
+    """Where the muscles (and the grooves between them) go. Each Bump is
+    mirrored to the other side of the body automatically."""
+    B = kit.Bump
+    m *= 2.0  # overall strength of the definition
+    S, E, W = P["shoulder.L"], P["elbow.L"], P["wrist.L"]
+    H, K, A = P["hip.L"], P["knee.L"], P["ankle.L"]
+    fwd, back, up = Vector((0, -1, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
+    out = [
+        # Chest and shoulders
+        B((0.078 * w, -0.1, 1.335), (0.07, 0.04, 0.048), 0.02 * m),       # pecs
+        B((0.07 * w, -0.11, 1.29), (0.06, 0.03, 0.012), -0.008 * m),      # under-pec line
+        B(S + Vector((0.012, 0, 0.012)), (0.058, 0.058, 0.055), 0.022 * m),  # deltoids
+        B((0.085 * w, 0.03, 1.47), (0.06, 0.05, 0.035), 0.016 * m),       # trapezius
+        B((0.145 * w, 0.05, 1.25), (0.045, 0.06, 0.09), 0.014 * m),       # lats
+        B((0.0, -0.118, 1.335), (0.009, 0.04, 0.06), -0.011 * m, False),  # breastbone groove
+        # Stomach: three rows of abs, the line down the middle, obliques
+        B((0.0, -0.105, 1.15), (0.008, 0.04, 0.11), -0.009 * m, False),
+        B((0.12 * w, -0.045, 1.09), (0.035, 0.05, 0.06), 0.008 * m),
+        # Back: spine groove and shoulder blades
+        B((0.0, 0.112, 1.24), (0.01, 0.04, 0.18), -0.009 * m, False),
+        B((0.075 * w, 0.1, 1.36), (0.045, 0.03, 0.05), 0.01 * m),
+        B((0.072, 0.095, 0.9), (0.065, 0.05, 0.065), 0.02 * m),            # glutes
+        # Arms
+        B(S.lerp(E, 0.52) + fwd * 0.03, (0.042, 0.03, 0.042), 0.017 * m),  # biceps
+        B(S.lerp(E, 0.45) + back * 0.032, (0.042, 0.03, 0.045), 0.015 * m),  # triceps
+        B(E.lerp(W, 0.22) + fwd * 0.012 + up * 0.01, (0.035, 0.035, 0.035), 0.014 * m),  # forearm
+        # Legs
+        B(H.lerp(K, 0.45) + fwd * 0.045, (0.05, 0.035, 0.09), 0.02 * m),   # quads
+        B(H.lerp(K, 0.82) + fwd * 0.03 + Vector((-0.028, 0, 0)), (0.032, 0.03, 0.035), 0.013 * m),  # inner knee muscle
+        B(H.lerp(K, 0.5) + back * 0.045, (0.045, 0.03, 0.09), 0.013 * m),  # hamstrings
+        B(K.lerp(A, 0.25) + back * 0.035, (0.04, 0.03, 0.07), 0.022 * m),  # calves
+        B(K + fwd * 0.045, (0.03, 0.02, 0.03), 0.006 * m),                 # kneecap
+    ]
+    for z in (1.21, 1.15, 1.09):  # six-pack
+        out.append(B((0.034, -0.1, z), (0.028, 0.03, 0.022), 0.008 * m))
+    return out
+
+
+def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0):
+    """Head with a defined brow, cheekbones, eye sockets and a squarer jaw.
+    Returns the pieces (all follow the Head bone). jaw > 1 = heavier jaw."""
     c = Vector((0, -0.01, 1.655))
+    B = kit.Bump
+    head = sphere("Head", c, (0.088, 0.1, 0.118), skin_mat, segs=36, rings=28)
+    kit.sculpt(head, [
+        B(c + Vector((0.034, -0.088, 0.03)), (0.034, 0.02, 0.012), 0.009),    # brow ridge
+        B(c + Vector((0.034, -0.094, 0.011)), (0.022, 0.02, 0.014), -0.009),  # eye sockets
+        B(c + Vector((0.055, -0.07, -0.012)), (0.024, 0.024, 0.014), 0.009),  # cheekbones
+        B(c + Vector((0.083, -0.03, 0.03)), (0.02, 0.03, 0.03), -0.007),      # temples
+        B(c + Vector((0.07, 0.0, -0.035)), (0.03, 0.04, 0.03), -0.004),       # flatter sides
+    ])
+    jaw_obj = sphere("Jaw", c + Vector((0, -0.028, -0.06)), (0.07, 0.07, 0.054), skin_mat, segs=28, rings=20)
+    jc = c + Vector((0, -0.028, -0.06))
+    kit.sculpt(jaw_obj, [
+        B(jc + Vector((0.055, 0.01, -0.02)), (0.025, 0.03, 0.02), 0.012 * jaw),  # jaw angles
+        B(jc + Vector((0, -0.062, -0.028)), (0.026, 0.02, 0.02), 0.012 * jaw, False),  # chin
+        B(jc + Vector((0.035, -0.05, 0.01)), (0.02, 0.02, 0.02), -0.006),  # under the cheekbones
+    ])
     parts = [
-        sphere("Head", c, (0.092, 0.102, 0.118), skin_mat, segs=20, rings=14),
-        sphere("Jaw", c + Vector((0, -0.025, -0.06)), (0.072, 0.072, 0.055), skin_mat),
-        sphere("Nose", c + Vector((0, -0.102, -0.01)), (0.014, 0.022, 0.024), skin_mat, segs=10, rings=6),
+        head, jaw_obj,
+        sphere("Nose", c + Vector((0, -0.103, -0.008)), (0.013, 0.024, 0.026), skin_mat, segs=12, rings=8),
     ]
     for sx in (1, -1):
-        parts.append(sphere("Ear", c + Vector((sx * 0.093, 0.005, -0.005)), (0.014, 0.022, 0.03), skin_mat, segs=10, rings=6))
-        parts.append(sphere("Eye", c + Vector((sx * 0.035, -0.088, 0.012)), (0.014, 0.01, 0.011), eye_mat, segs=10, rings=6))
+        parts.append(sphere("Ear", c + Vector((sx * 0.09, 0.005, -0.005)), (0.013, 0.022, 0.03), skin_mat, segs=10, rings=6))
+        parts.append(sphere("Eye", c + Vector((sx * 0.034, -0.086, 0.012)), (0.014, 0.01, 0.011), eye_mat, segs=10, rings=6))
         if brow_mat:
-            parts.append(kit.box("Brow", c + Vector((sx * 0.036, -0.094, 0.034)), (0.034, 0.012, 0.009), brow_mat,
-                                 bevel=0.003, rot=(0, sx * -8, 0)))
+            parts.append(kit.box("Brow", c + Vector((sx * 0.036, -0.095, 0.036)), (0.036, 0.012, 0.009), brow_mat,
+                                 bevel=0.003, rot=(0, sx * -10, 0)))
     return parts
 
 
@@ -92,6 +153,20 @@ def make_hands(P, material):
         out.append((palm, "Hand." + s))
         out.append((thumb, "Hand." + s))
     return out
+
+
+def torso(lo, hi, half_width=0.175):
+    """keep() test for body shells: the torso between two heights, without the
+    arms. Above the armpits the edge curves in toward the neck, making a clean
+    armhole (like a vest) instead of a ragged edge on the shoulder."""
+    def keep(co):
+        if not (lo < co.z < hi):
+            return False
+        limit = half_width
+        if co.z > 1.37:
+            limit -= (co.z - 1.37) * 0.9
+        return abs(co.x) < limit
+    return keep
 
 
 def grip_point(P, side="R"):
@@ -121,13 +196,13 @@ def build_warrior():
     soft = []   # pieces that bend with the body
     rigid = []  # (piece, bone) pieces that move with one bone
 
-    soft.append(make_body(P, chain, build=1.08))
-    # Breastplate, abdomen plates, back
-    rigid.append((sphere("Breastplate", (0, -0.015, 1.30), (0.205, 0.15, 0.19), steel, segs=20, rings=12), "Chest"))
-    rigid.append((torus("ChestTrim", (0, -0.01, 1.215), 0.165, 0.012, gold, scale=(1.08, 0.82, 1)), "Spine"))
+    body = make_body(P, chain, build=1.08, muscle=1.3)
+    soft.append(body)
+    # Sculpted breastplate that follows the muscles, with a ridge down the front
+    soft.append(kit.shell(body, "Breastplate", steel, torso(1.06, 1.46), offset=0.028, thickness=0.012,
+                          bumps=[kit.Bump((0, -0.15, 1.27), (0.012, 0.06, 0.16), 0.012, False)]))
     rigid.append((torus("Gorget", (0, 0.0, 1.475), 0.085, 0.026, steel, scale=(1.0, 0.95, 1.0)), "Chest"))
     rigid.append((torus("GorgetTrim", (0, 0.0, 1.455), 0.1, 0.009, gold), "Chest"))
-    soft.append(sphere("Abdomen", (0, -0.005, 1.12), (0.165, 0.125, 0.10), steel, segs=18, rings=10))
     # Belt and tabard
     rigid.append((torus("Belt", (0, 0, 1.02), 0.158, 0.022, leather, scale=(1.0, 0.78, 1)), "Hips"))
     rigid.append((box("Buckle", (0, -0.128, 1.02), (0.06, 0.02, 0.05), gold, bevel=0.008), "Hips"))
@@ -150,9 +225,9 @@ def build_warrior():
     for s in ("L", "R"):
         sx = 1 if s == "L" else -1
         sh = P["shoulder." + s]
-        # Pauldron + gold rim
-        rigid.append((sphere("Pauldron." + s, sh + Vector((sx * 0.015, 0, 0.035)), (0.115, 0.115, 0.085), steel), "UpperArm." + s))
-        rigid.append((torus("PauldronRim." + s, sh + Vector((sx * 0.015, 0, 0.0)), 0.1, 0.011, gold, rot=(0, sx * 30, 0)), "UpperArm." + s))
+        # Layered plate pauldron with gold-trimmed edges
+        for piece in kit.pauldron("Pauldron." + s, sh, s, steel, trim=gold, plates=3, size=1.05):
+            rigid.append((piece, "UpperArm." + s))
         # Vambrace (forearm) and gauntlet cuff
         rigid.append((tube("Vambrace." + s, P["elbow." + s].lerp(P["wrist." + s], 0.12), P["wrist." + s], 0.054, 0.046, steel), "LowerArm." + s))
         rigid.append((sphere("Elbow." + s, P["elbow." + s], 0.048, steel), "LowerArm." + s))
@@ -249,10 +324,11 @@ def build_ranger():
     hair = mat("Hair", (0.36, 0.22, 0.1), rough=0.8)
 
     soft, rigid = [], []
-    soft.append(make_body(P, dark_green, build=0.98))
-    # Leather jerkin over a linen shirt
-    soft.append(sphere("Jerkin", (0, -0.01, 1.28), (0.18, 0.13, 0.19), leather, segs=20, rings=12))
-    soft.append(sphere("JerkinLow", (0, -0.005, 1.12), (0.155, 0.118, 0.11), leather, segs=18, rings=10))
+    body = make_body(P, dark_green, build=0.98, muscle=1.0)
+    soft.append(body)
+    # Leather jerkin and breeches that follow the body
+    soft.append(kit.shell(body, "Jerkin", leather, torso(0.98, 1.45), offset=0.02, thickness=0.01))
+    soft.append(kit.shell(body, "Breeches", breeches, lambda co: 0.55 < co.z < 0.99, offset=0.01, thickness=0.006))
     rigid.append((torus("Belt", (0, 0, 1.03), 0.15, 0.02, dark_leather, scale=(1.0, 0.8, 1)), "Hips"))
     rigid.append((box("Buckle", (0, -0.122, 1.03), (0.045, 0.018, 0.04), metal, bevel=0.006), "Hips"))
     rigid.append((box("Pouch", (0.12, -0.08, 0.98), (0.07, 0.05, 0.08), dark_leather, bevel=0.015), "Hips"))
@@ -277,7 +353,6 @@ def build_ranger():
     for s in ("L", "R"):
         sx = 1 if s == "L" else -1
         rigid.append((tube("Bracer." + s, P["elbow." + s].lerp(P["wrist." + s], 0.3), P["wrist." + s], 0.048, 0.043, leather), "LowerArm." + s))
-        rigid.append((tube("Pants." + s, P["hip." + s].lerp(P["knee." + s], 0.1), P["knee." + s], 0.088, 0.064, breeches), "UpperLeg." + s))
     _boots(P, rigid, dark_leather, cuff=leather, height=0.22)
     for piece, bone in make_hands(P, skin_m):
         rigid.append((piece, bone))
@@ -350,9 +425,10 @@ def build_mage():
     eye = mat("Eye", (0.07, 0.08, 0.12), rough=0.3)
 
     soft, rigid = [], []
-    soft.append(make_body(P, robe_dark, build=0.96))
+    body = make_body(P, robe_dark, build=0.96, muscle=0.5)
+    soft.append(body)
     # Robe: fitted on the chest, flaring out to the ankles
-    soft.append(sphere("RobeTop", (0, -0.005, 1.28), (0.175, 0.128, 0.19), robe, segs=20, rings=12))
+    soft.append(kit.shell(body, "RobeTop", robe, torso(1.04, 1.47), offset=0.022, thickness=0.01))
     skirt = lathe("RobeSkirt", [(0.15, 1.10), (0.17, 0.92), (0.22, 0.55), (0.27, 0.12), (0.28, 0.07)], robe, segs=26)
     hem = torus("Hem", (0, 0, 0.08), 0.278, 0.014, gold, segs=32)
     # The skirt only follows the hips and thighs (following the shins too
@@ -456,9 +532,9 @@ def build_rogue():
     brow = mat("Brow", (0.12, 0.08, 0.06))
 
     soft, rigid = [], []
-    soft.append(make_body(P, cloth, build=0.95))
-    soft.append(sphere("Vest", (0, -0.01, 1.27), (0.172, 0.125, 0.19), leather, segs=20, rings=12))
-    soft.append(sphere("VestLow", (0, -0.005, 1.12), (0.15, 0.115, 0.1), leather, segs=18, rings=10))
+    body = make_body(P, cloth, build=0.95, muscle=1.1)
+    soft.append(body)
+    soft.append(kit.shell(body, "Vest", leather, torso(1.0, 1.44), offset=0.014, thickness=0.008))
     # Crossed belts with buckles, waist sash with hanging tails
     rigid.append((tube("BeltA", (0.16, -0.12, 1.42), (-0.12, -0.13, 1.1), 0.014, 0.014, cloth, squash=(1, 0.4)), "Chest"))
     rigid.append((tube("BeltB", (-0.16, -0.12, 1.42), (0.12, -0.13, 1.1), 0.014, 0.014, cloth, squash=(1, 0.4)), "Chest"))
@@ -705,9 +781,27 @@ def build_warrior_animations(arm):
     kit.animate(arm, "Attack2", [(1, ready), (10, up), (16, chop), (22, chop), (34, ready)], 34)
 
 
-HEROES = {"warrior": build_warrior, "ranger": build_ranger, "mage": build_mage, "rogue": build_rogue}
+def build_body_check():
+    """Just the muscled body and head (no clothes), for checking anatomy."""
+    kit.reset_scene()
+    P = kit.body_points(build=1.0)
+    arm, segs = kit.build_armature(P)
+    suit = mat("Suit", (0.62, 0.6, 0.58), rough=0.55)
+    skin_m = mat("Skin", SKIN)
+    eye = mat("Eye", (0.05, 0.05, 0.06))
+    soft, rigid = [make_body(P, suit)], []
+    for piece in make_head(P, skin_m, eye, mat("Brow", (0.25, 0.15, 0.08))):
+        rigid.append((piece, "Head"))
+    for piece, bone in make_hands(P, skin_m):
+        rigid.append((piece, bone))
+    _bind(arm, segs, soft, rigid)
+    common_animations(arm, _merge(FREE_ARM["L"], FREE_ARM["R"]))
+    _export(arm, "body_check")
+
+
+HEROES = {"body_check": build_body_check, "warrior": build_warrior, "ranger": build_ranger, "mage": build_mage, "rogue": build_rogue}
 
 if __name__ == "__main__":
-    names = [a for a in sys.argv[1:] if a in HEROES] or list(HEROES)
+    names = [a for a in sys.argv[1:] if a in HEROES] or [h for h in HEROES if h != "body_check"]
     for n in names:
         HEROES[n]()

@@ -31,6 +31,11 @@ func _initialize() -> void:
 	sun.rotation_degrees = Vector3(-35, 25, 0)
 	sun.light_energy = 1.4
 	root.add_child(sun)
+	var side := DirectionalLight3D.new()  # low side light so muscles and shapes read clearly
+	side.rotation_degrees = Vector3(-15, 75, 0)
+	side.light_energy = 0.9
+	side.light_color = Color(1.0, 0.92, 0.85)
+	root.add_child(side)
 	var items := []
 	for i in ANGLES.size():
 		var h: Node3D = scene.instantiate()

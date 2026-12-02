@@ -582,3 +582,95 @@ def _delete_verts(obj, test):
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if test(v.co)], context='VERTS')
     bm.to_mesh(obj.data)
     bm.free()
+
+
+# ---------------------------------------------------------------------------
+# Sculpting: muscles, grooves and facial structure
+# ---------------------------------------------------------------------------
+
+class Bump:
+    """A soft bulge (strength > 0) or groove (strength < 0) on a surface.
+    center: where it is; radius: its size along X, Y, Z (a number or 3 numbers);
+    strength: how far the surface moves out (metres). mirror=True adds the
+    same feature on the other side of the body."""
+    def __init__(self, center, radius, strength, mirror=True):
+        self.center = Vector(center)
+        self.radius = Vector(radius if not isinstance(radius, (int, float)) else (radius,) * 3)
+        self.strength = strength
+        self.mirror = mirror and abs(self.center.x) > 1e-4
+
+
+def sculpt(obj, bumps):
+    """Pushes the surface in or out along its normals using soft bumps."""
+    me = obj.data
+    me.update()
+    normals = [v.normal.copy() for v in me.vertices]
+    centers = []
+    for b in bumps:
+        centers.append((b.center, b))
+        if b.mirror:
+            centers.append((Vector((-b.center.x, b.center.y, b.center.z)), b))
+    for v, n in zip(me.vertices, normals):
+        p = v.co
+        d = 0.0
+        for c, b in centers:
+            q = ((p.x - c.x) / b.radius.x) ** 2 + ((p.y - c.y) / b.radius.y) ** 2 + ((p.z - c.z) / b.radius.z) ** 2
+            if q < 9.0:
+                d += b.strength * math.exp(-q)
+        if d:
+            v.co = p + n * d
+    me.update()
+    return obj
+
+
+def shell(source, name, material, keep, offset=0.02, thickness=0.012, bumps=None):
+    """Clothing or armour that hugs the body: a copy of the body's surface,
+    pushed out by `offset`, keeping only the vertices where keep(co) is True,
+    then given thickness. Because it follows the body, muscles show through."""
+    me = source.data.copy()
+    obj = link(bpy.data.objects.new(name, me))
+    me.update()
+    for v in me.vertices:
+        v.co = v.co + v.normal * offset
+    _delete_verts(obj, lambda co: not keep(co))
+    if bumps:
+        sculpt(obj, bumps)
+    me.materials.clear()
+    me.materials.append(material)
+    if thickness > 0:
+        sol = obj.modifiers.new("thick", 'SOLIDIFY')
+        sol.thickness = thickness
+        sol.offset = 1.0
+        obj = bake_modifiers(obj, material)
+    return obj
+
+
+def pauldron(name, shoulder, side, material, trim=None, plates=3, size=1.0):
+    """Layered shoulder armour: a top dome plus overlapping curved plates
+    below it, like real plate armour (instead of one round ball).
+    Returns the pieces (all should follow the upper arm)."""
+    sx = 1 if side == "L" else -1
+    parts = []
+    for k in range(plates):
+        r = (0.105 + 0.012 * k) * size
+        drop = 0.035 * k * size
+        prof = [(0.0, 0.04), (r * 0.55, 0.033), (r * 0.9, 0.012), (r, -0.012), (r * 1.02, -0.03)]
+        if k > 0:
+            prof = [(r * 0.62, 0.03), (r * 0.9, 0.012), (r, -0.012), (r * 1.02, -0.032)]
+        p = lathe(name + str(k), prof, material, segs=24,
+                  center=(shoulder.x + sx * (0.02 + 0.012 * k) * size, shoulder.y, shoulder.z + 0.035 * size - drop))
+        # Keep only the outer half (away from the neck), tilted down the arm.
+        _delete_verts(p, lambda co, sh=shoulder: (co.x - sh.x) * sx < -0.035 * size)
+        sol = p.modifiers.new("thick", 'SOLIDIFY')
+        sol.thickness = 0.008
+        p = bake_modifiers(p, material)
+        p.data.transform(Matrix.Translation(shoulder) @ Matrix.Rotation(math.radians(-sx * 22), 4, 'Y')
+                         @ Matrix.Translation(-shoulder))
+        parts.append(p)
+        if trim is not None:
+            t = torus(name + "Trim" + str(k), (0, 0, 0), r * 1.02, 0.006, trim, segs=32, rings=6)
+            _delete_verts(t, lambda co: co.x * sx < -0.035 * size)
+            t.data.transform(Matrix.Translation(shoulder) @ Matrix.Rotation(math.radians(-sx * 22), 4, 'Y')
+                             @ Matrix.Translation(Vector((sx * (0.02 + 0.012 * k) * size, 0, 0.035 * size - drop - 0.03))))
+            parts.append(t)
+    return parts
