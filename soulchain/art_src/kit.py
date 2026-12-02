@@ -486,3 +486,99 @@ def export_glb(path):
         export_skins=True,
         export_morph=False,
     )
+
+
+# ---------------------------------------------------------------------------
+# Cloth: capes and cloaks
+# ---------------------------------------------------------------------------
+
+def cloak(name, material, top=1.44, length=0.9, top_w=0.17, bottom_w=0.27, y0=0.1, curve=0.07,
+          folds=5, fold_depth=0.025, ragged=0.0, thickness=0.012, x_shift=0.0, tilt=0.06, seed=1):
+    """A hanging cape behind the body: narrow at the shoulders, wider at the
+    hem, curved around the back, with vertical folds that deepen toward the
+    bottom. ragged > 0 cuts a torn, uneven hem (for rangers and rogues)."""
+    import random
+    rnd = random.Random(seed)
+    cols, rows = 28, 14
+    hem = [0.0] * (cols + 1)
+    if ragged > 0:
+        for i in range(cols + 1):
+            hem[i] = ragged * (0.5 + 0.5 * math.sin(i * 1.7)) * rnd.uniform(0.4, 1.0)
+    bm = bmesh.new()
+    grid = []
+    for r in range(rows + 1):
+        t = r / rows  # 0 at the shoulders, 1 at the hem
+        w = top_w + (bottom_w - top_w) * t
+        row = []
+        for c in range(cols + 1):
+            u = -1 + 2 * c / cols
+            z = top - length * t - (hem[c] * t ** 3)
+            fold = fold_depth * t * math.sin(u * folds * math.pi)
+            x = x_shift + w * u
+            y = y0 + curve * (1 - u * u) * (0.4 + 0.6 * t) + fold + tilt * t
+            row.append(bm.verts.new((x, y, z)))
+        grid.append(row)
+    for r in range(rows):
+        for c in range(cols):
+            bm.faces.new((grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]))
+    obj = _finish(bm, name, material, True)
+    if thickness > 0:
+        sol = obj.modifiers.new("thick", 'SOLIDIFY')
+        sol.thickness = thickness
+        obj = bake_modifiers(obj, material)
+    return obj
+
+
+def hood(name, material, center=(0, 0.012, 1.672), size=(0.135, 0.15, 0.155), peak=0.09, open_w=0.072,
+         open_top=1.735, open_bottom=1.56):
+    """A loose hood: rounder and bigger than the head, open at the front so
+    the face shows, with a soft point at the back. Returns (hood, cowl) -
+    the cowl is the part that drapes onto the shoulders."""
+    c = Vector(center)
+    h = sphere(name, c, size, material, segs=40, rings=30)
+    # Pull the back of the hood out into a gentle point.
+    for v in h.data.vertices:
+        if v.co.y > c.y + 0.02 and v.co.z > c.z - 0.03:
+            k = (v.co.y - c.y) / size[1]
+            v.co.y += peak * k ** 3
+            v.co.z -= peak * 0.6 * k ** 3
+    # Open the front: an oval window for the face.
+    def in_window(co):
+        if co.y > c.y - 0.03:
+            return False
+        nx = co.x / open_w
+        nz = (co.z - (open_top + open_bottom) / 2) / ((open_top - open_bottom) / 2)
+        return nx * nx + nz * nz < 1.0
+    _delete_verts(h, in_window)
+    sol = h.modifiers.new("thick", 'SOLIDIFY')
+    sol.thickness = 0.01
+    h = bake_modifiers(h, material)
+    # A rolled hem around the face opening hides the cut edge.
+    zc, hz = (open_top + open_bottom) / 2, (open_top - open_bottom) / 2
+    ring = []
+    n = 36
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        x = (open_w + 0.004) * math.cos(a)
+        z = zc + (hz + 0.004) * math.sin(a)
+        inside = 1 - (x / size[0]) ** 2 - ((z - c.z) / size[2]) ** 2
+        y = c.y - size[1] * math.sqrt(max(0.0, inside)) + 0.004
+        ring.append(Vector((x, y, z)))
+    pieces = []
+    for k in range(n):
+        a, b = ring[k], ring[(k + 1) % n]
+        ext = (b - a) * 0.2
+        pieces.append(tube(name + "Hem", a - ext, b + ext, 0.011, 0.011, material, segs=8))
+    hem = join(name + "Hem", pieces)
+    h = join(name, [h, hem])
+    cowl = lathe(name + "Cowl", [(0.075, 0.07), (0.11, 0.0), (0.19, -0.08), (0.21, -0.1)], material, segs=24,
+                 center=(0, 0.01, 1.49))
+    return h, cowl
+
+
+def _delete_verts(obj, test):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if test(v.co)], context='VERTS')
+    bm.to_mesh(obj.data)
+    bm.free()

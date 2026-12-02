@@ -110,9 +110,9 @@ def build_warrior():
     arm, segs = kit.build_armature(P)
 
     chain = mat("Chainmail", (0.30, 0.31, 0.33), rough=0.5, metal=0.6)
-    steel = mat("Steel", (0.70, 0.72, 0.76), rough=0.3, metal=0.9)
-    dark_steel = mat("DarkSteel", (0.22, 0.23, 0.26), rough=0.4, metal=0.85)
-    gold = mat("Gold", (0.86, 0.64, 0.24), rough=0.3, metal=0.95)
+    steel = mat("Steel", (0.66, 0.68, 0.72), rough=0.42, metal=0.85)
+    dark_steel = mat("DarkSteel", (0.24, 0.25, 0.28), rough=0.5, metal=0.8)
+    gold = mat("Gold", (0.84, 0.63, 0.25), rough=0.38, metal=0.9)
     red = mat("RedCloth", (0.52, 0.06, 0.06), rough=0.8)
     leather = mat("Leather", (0.32, 0.19, 0.10), rough=0.75)
     skin_m = mat("Skin", SKIN, rough=0.6)
@@ -125,16 +125,28 @@ def build_warrior():
     # Breastplate, abdomen plates, back
     rigid.append((sphere("Breastplate", (0, -0.015, 1.30), (0.205, 0.15, 0.19), steel, segs=20, rings=12), "Chest"))
     rigid.append((torus("ChestTrim", (0, -0.01, 1.215), 0.165, 0.012, gold, scale=(1.08, 0.82, 1)), "Spine"))
+    rigid.append((torus("Gorget", (0, 0.0, 1.475), 0.085, 0.026, steel, scale=(1.0, 0.95, 1.0)), "Chest"))
+    rigid.append((torus("GorgetTrim", (0, 0.0, 1.455), 0.1, 0.009, gold), "Chest"))
     soft.append(sphere("Abdomen", (0, -0.005, 1.12), (0.165, 0.125, 0.10), steel, segs=18, rings=10))
     # Belt and tabard
     rigid.append((torus("Belt", (0, 0, 1.02), 0.158, 0.022, leather, scale=(1.0, 0.78, 1)), "Hips"))
     rigid.append((box("Buckle", (0, -0.128, 1.02), (0.06, 0.02, 0.05), gold, bevel=0.008), "Hips"))
-    soft.append(box("TabardFront", (0, -0.12, 0.80), (0.20, 0.02, 0.40), red, bevel=0.01))
-    soft.append(box("TabardBack", (0, 0.12, 0.80), (0.20, 0.02, 0.40), red, bevel=0.01))
-    # Cape
-    cape = lathe("Cape", [(0.20, 0.0), (0.26, -0.45), (0.30, -0.88)], red, segs=24, center=(0, 0.03, 1.44))
-    _keep_back_half(cape, y_min=0.05)
-    soft.append(cape)
+    # Tabard panels (front and back) with a gold cross on the front
+    front = kit.cloak("TabardFront", red, top=1.0, length=0.4, top_w=0.1, bottom_w=0.12, y0=0.125, curve=0.015,
+                      folds=2, fold_depth=0.008, tilt=0.0, thickness=0.008)
+    _flip_front(front)
+    soft.append(front)
+    soft.append(kit.cloak("TabardBack", red, top=1.0, length=0.4, top_w=0.1, bottom_w=0.12, y0=0.125, curve=0.015,
+                          folds=2, fold_depth=0.008, tilt=0.0, thickness=0.008))
+    soft.append(box("CrossV", (0, -0.142, 0.83), (0.034, 0.01, 0.2), gold, bevel=0.003))
+    soft.append(box("CrossH", (0, -0.142, 0.875), (0.13, 0.01, 0.034), gold, bevel=0.003))
+    # Hip plates (tassets)
+    for sx in (1, -1):
+        soft.append(box("Tasset", (sx * 0.115, -0.07, 0.93), (0.1, 0.05, 0.13), steel, bevel=0.02, rot=(-8, 0, sx * -15)))
+    # Cape: hangs from under the shoulder plates and folds as it falls
+    cape = kit.cloak("Cape", red, top=1.45, length=1.0, top_w=0.16, bottom_w=0.3, y0=0.12, curve=0.06,
+                     folds=5, fold_depth=0.03, tilt=0.07)
+    kit.skin(cape, arm, segs, only=["Chest", "Spine", "Hips"], sharp=2.0)
     for s in ("L", "R"):
         sx = 1 if s == "L" else -1
         sh = P["shoulder." + s]
@@ -156,12 +168,19 @@ def build_warrior():
     # Head: face visible under an open helm
     for piece in make_head(P, skin_m, eye, mat("Brow", (0.25, 0.15, 0.08))):
         rigid.append((piece, "Head"))
-    rigid.append((sphere("Helm", (0, 0.005, 1.685), (0.112, 0.122, 0.118), steel, segs=20, rings=12), "Head"))
-    rigid.append((box("Nasal", (0, -0.118, 1.665), (0.018, 0.016, 0.075), steel, bevel=0.005), "Head"))
-    for sx in (1, -1):
-        rigid.append((box("Cheek", (sx * 0.085, -0.06, 1.615), (0.03, 0.08, 0.09), steel, bevel=0.012), "Head"))
-    rigid.append((torus("HelmBand", (0, 0.005, 1.665), 0.112, 0.012, gold, scale=(1, 1.08, 1)), "Head"))
-    rigid.append((box("Crest", (0, 0.02, 1.81), (0.022, 0.2, 0.06), red, bevel=0.015), "Head"))
+    # Knight's helm with a T-shaped face opening and a horsehair plume
+    helm = sphere("Helm", (0, 0.005, 1.665), (0.118, 0.13, 0.148), steel, segs=24, rings=16)
+    kit._delete_verts(helm, lambda co: co.y < -0.04 and (
+        (abs(co.x) < 0.07 and 1.648 < co.z < 1.698) or (abs(co.x) < 0.03 and 1.555 < co.z < 1.698)))
+    sol = helm.modifiers.new("thick", 'SOLIDIFY')
+    sol.thickness = 0.008
+    rigid.append((kit.bake_modifiers(helm, steel), "Head"))
+    rigid.append((torus("HelmBrow", (0, 0.005, 1.705), 0.113, 0.008, gold, scale=(1, 1.1, 1)), "Head"))
+    plume_pts = [Vector((0, -0.07 + 0.25 * k / 6, 1.80 + 0.045 * math.sin(math.pi * k / 6) - 0.13 * (k / 6) ** 2)) for k in range(7)]
+    for k in range(6):
+        r = 0.022 + 0.018 * math.sin(math.pi * (k + 0.5) / 6)
+        rigid.append((tube("Plume", plume_pts[k], plume_pts[k + 1], r, r * 0.9, red, segs=10, squash=(0.6, 1.0)), "Head"))
+    rigid.append((tube("PlumeTail", plume_pts[6], plume_pts[6] + Vector((0, 0.05, -0.12)), 0.03, 0.006, red, segs=10, squash=(0.6, 1.0)), "Head"))
     # Greatsword in the right hand, blade pointing forward
     g = grip_point(P, "R")
     rigid.append((tube("Grip", g + Vector((0, 0.09, 0)), g + Vector((0, -0.12, 0)), 0.017, 0.017, leather, segs=8), "Hand.R"))
@@ -174,6 +193,13 @@ def build_warrior():
     _bind(arm, segs, soft, rigid)
     build_warrior_animations(arm)
     _export(arm, "warrior")
+
+
+def _flip_front(obj):
+    """Turns a cape-shaped panel built behind the body into one in front of it."""
+    from mathutils import Matrix
+    obj.data.transform(Matrix.Diagonal((1, -1, 1, 1)))
+    obj.data.flip_normals()
 
 
 def _hood(name, material, open_front=True, size=1.0):
@@ -213,9 +239,11 @@ def build_ranger():
     leather = mat("Leather", (0.42, 0.26, 0.13), rough=0.7)
     dark_leather = mat("DarkLeather", (0.22, 0.13, 0.07), rough=0.75)
     linen = mat("Linen", (0.68, 0.62, 0.48), rough=0.9)
+    breeches = mat("Breeches", (0.42, 0.33, 0.22), rough=0.9)
     wood = mat("Wood", (0.45, 0.28, 0.12), rough=0.6)
     metal = mat("Iron", (0.55, 0.56, 0.58), rough=0.35, metal=0.85)
     feather = mat("Feather", (0.9, 0.88, 0.82), rough=0.8)
+    feather_red = mat("FeatherRed", (0.7, 0.15, 0.1), rough=0.8)
     skin_m = mat("Skin", SKIN)
     eye = mat("Eye", (0.08, 0.06, 0.05), rough=0.3)
     hair = mat("Hair", (0.36, 0.22, 0.1), rough=0.8)
@@ -230,40 +258,52 @@ def build_ranger():
     rigid.append((box("Pouch", (0.12, -0.08, 0.98), (0.07, 0.05, 0.08), dark_leather, bevel=0.015), "Hips"))
     # Diagonal quiver strap and quiver with arrows
     rigid.append((tube("Strap", (0.16, -0.12, 1.42), (-0.13, -0.135, 1.08), 0.016, 0.016, dark_leather, squash=(1.0, 0.4)), "Chest"))
-    q_a, q_b = Vector((0.12, 0.16, 1.05)), Vector((-0.06, 0.17, 1.55))
-    rigid.append((tube("Quiver", q_a, q_b, 0.055, 0.06, dark_leather), "Chest"))
-    for k, off in enumerate((-0.02, 0.0, 0.025)):
-        tip = q_b + (q_b - q_a).normalized() * 0.12 + Vector((off, 0.01 * k, 0))
-        rigid.append((tube("Arrow", q_b, tip, 0.006, 0.006, wood, segs=6), "Chest"))
-        rigid.append((box("Fletch", tip, (0.03, 0.006, 0.05), feather, bevel=0.0, rot=(0, 20, 0)), "Chest"))
-    # Hooded cloak
-    cloak = lathe("Cloak", [(0.17, 0.0), (0.24, -0.4), (0.29, -0.84)], green, segs=24, center=(0, 0.03, 1.46))
-    _keep_back_half(cloak, y_min=0.0)
-    soft.append(cloak)
-    rigid.append((sphere("Mantle", (0, 0.0, 1.43), (0.21, 0.15, 0.07), green, segs=20, rings=8), "Chest"))
+    # Quiver on the back, over the right shoulder, sitting on top of the cloak
+    q_a, q_b = Vector((0.1, 0.235, 1.03)), Vector((-0.07, 0.23, 1.5))
+    rigid.append((tube("Quiver", q_a, q_b, 0.05, 0.056, dark_leather), "Chest"))
+    rigid.append((torus("QuiverRim", q_b, 0.056, 0.008, leather, rot=(0, -20, 0)), "Chest"))
+    up = (q_b - q_a).normalized()
+    for k, off in enumerate((-0.02, 0.0, 0.022)):
+        base = q_b + Vector((off, 0.004 * k - 0.004, 0))
+        tip = base + up * (0.1 + 0.015 * k)
+        rigid.append((tube("Arrow", base, tip, 0.005, 0.005, wood, segs=6), "Chest"))
+        for f, fm in ((0, feather_red), (1, feather)):
+            fv = Vector((0.012 * (1 if f else -1), 0, 0))
+            rigid.append((box("Fletch", tip - up * 0.025 + fv, (0.014, 0.004, 0.04), fm, bevel=0.0, rot=(0, -20, 0)), "Chest"))
+    # Ragged woodland cloak
+    cloak = kit.cloak("Cloak", green, top=1.46, length=0.95, top_w=0.17, bottom_w=0.29, y0=0.12, curve=0.06,
+                      folds=6, fold_depth=0.025, ragged=0.09, tilt=0.06, seed=3)
+    kit.skin(cloak, arm, segs, only=["Chest", "Spine", "Hips"], sharp=2.0)
     for s in ("L", "R"):
         sx = 1 if s == "L" else -1
         rigid.append((tube("Bracer." + s, P["elbow." + s].lerp(P["wrist." + s], 0.3), P["wrist." + s], 0.048, 0.043, leather), "LowerArm." + s))
-        rigid.append((tube("Pants." + s, P["hip." + s].lerp(P["knee." + s], 0.1), P["knee." + s], 0.088, 0.064, linen), "UpperLeg." + s))
+        rigid.append((tube("Pants." + s, P["hip." + s].lerp(P["knee." + s], 0.1), P["knee." + s], 0.088, 0.064, breeches), "UpperLeg." + s))
     _boots(P, rigid, dark_leather, cuff=leather, height=0.22)
     for piece, bone in make_hands(P, skin_m):
         rigid.append((piece, bone))
     for piece in make_head(P, skin_m, eye, hair):
         rigid.append((piece, "Head"))
     rigid.append((sphere("HairBack", (0, 0.03, 1.69), (0.098, 0.1, 0.11), hair), "Head"))
-    rigid.append((_hood("Hood", green), "Head"))
-    rigid.append((tube("HoodTip", (0, 0.1, 1.75), (0, 0.2, 1.62), 0.05, 0.005, green, segs=10), "Head"))
+    hood_m, cowl = kit.hood("Hood", green)
+    rigid.append((hood_m, "Head"))
+    rigid.append((cowl, "Chest"))
     # Longbow in the left hand. Built with its limbs along Y (the "weapon
     # axis"); Point() aims that axis, so Point(0, 0, 1) holds the bow upright.
     g = grip_point(P, "L")
     pts = []
-    for k in range(13):
-        t = -1 + 2 * k / 12
-        pts.append(g + Vector((0, t * 0.68, -0.13 * (1 - t * t))))
-    for k in range(12):
+    n = 24
+    for k in range(n + 1):
+        t = -1 + 2 * k / n
+        # Recurve: the tips flick back toward the archer.
+        pts.append(g + Vector((0, t * 0.68, -0.13 * (1 - t * t) + 0.05 * abs(t) ** 6)))
+    for k in range(n):
+        t = abs(-1 + 2 * (k + 0.5) / n)
+        r = 0.016 - 0.008 * t
         a, b = pts[k], pts[k + 1]
-        r = 0.016 if abs(k - 5.5) < 2 else 0.011
-        rigid.append((tube("Bow", a, b, r, r, wood, segs=8), "Hand.L"))
+        ext = (b - a) * 0.15  # overlap the pieces so no seams show
+        rigid.append((tube("Bow", a - ext, b + ext, r, r, wood, segs=8), "Hand.L"))
+    for tip in (pts[0], pts[-1]):
+        rigid.append((sphere("BowNock", tip, 0.012, dark_leather), "Hand.L"))
     rigid.append((tube("BowGrip", g + Vector((0, 0.07, -0.13)), g + Vector((0, -0.07, -0.13)), 0.02, 0.02, dark_leather, segs=8), "Hand.L"))
     rigid.append((tube("String", pts[0], pts[-1], 0.003, 0.003, linen, segs=4), "Hand.L"))
 
@@ -303,7 +343,7 @@ def build_mage():
     robe_dark = mat("RobeDark", (0.11, 0.09, 0.2), rough=0.9)
     gold = mat("Gold", (0.86, 0.66, 0.26), rough=0.3, metal=0.95)
     wood = mat("StaffWood", (0.36, 0.22, 0.12), rough=0.6)
-    crystal = mat("Crystal", (0.45, 0.85, 1.0), rough=0.1, emit=4.0)
+    crystal = mat("Crystal", (0.15, 0.55, 1.0), rough=0.05, emit=0.7)
     beard_m = mat("Beard", (0.88, 0.88, 0.86), rough=0.9)
     leather = mat("Leather", (0.3, 0.2, 0.12), rough=0.75)
     skin_m = mat("Skin", SKIN)
@@ -320,10 +360,20 @@ def build_mage():
     skirt_bones = ["Hips", "Spine", "UpperLeg.L", "UpperLeg.R"]
     kit.skin(skirt, arm, segs, only=skirt_bones, sharp=2.0)
     kit.skin(hem, arm, segs, only=skirt_bones, sharp=2.0)
-    rigid.append((torus("Sash", (0, 0, 1.06), 0.155, 0.025, gold, scale=(1.0, 0.82, 1)), "Hips"))
+    # Gold trim down the front of the robe
+    trim = tube("RobeTrim", (0, -0.152, 1.06), (0, -0.282, 0.09), 0.032, 0.04, gold, segs=8, squash=(1, 0.22))
+    kit.skin(trim, arm, segs, only=skirt_bones, sharp=2.0)
+    rigid.append((torus("Sash", (0, 0, 1.075), 0.158, 0.024, gold), "Hips"))
     rigid.append((box("SashTail", (0.05, -0.13, 0.9), (0.05, 0.015, 0.26), gold, bevel=0.006), "Hips"))
-    rigid.append((sphere("Mantle", (0, 0.0, 1.42), (0.215, 0.16, 0.075), robe_dark, segs=20, rings=8), "Chest"))
-    rigid.append((torus("Collar", (0, 0, 1.47), 0.085, 0.018, gold), "Chest"))
+    # Shoulder cape and a tall wizard's collar that stands up behind the head
+    rigid.append((lathe("ShoulderCape", [(0.07, 0.06), (0.12, 0.0), (0.2, -0.06), (0.23, -0.12)], robe_dark, segs=28,
+                        center=(0, 0.005, 1.47)), "Chest"))
+    collar = lathe("Collar", [(0.08, 0.0), (0.1, 0.08), (0.14, 0.17)], robe_dark, segs=28, center=(0, 0.02, 1.48))
+    _keep_back_half(collar, y_min=-0.02)
+    sol = collar.modifiers.new("thick", 'SOLIDIFY')
+    sol.thickness = 0.012
+    rigid.append((kit.bake_modifiers(collar, robe_dark), "Chest"))
+    rigid.append((torus("CollarTrim", (0, 0, 1.475), 0.085, 0.014, gold), "Chest"))
     for s in ("L", "R"):
         # Wide sleeves
         rigid.append((tube("Sleeve." + s, P["elbow." + s].lerp(P["wrist." + s], 0.15), P["wrist." + s].lerp(P["hand_tip." + s], 0.0), 0.055, 0.085, robe), "LowerArm." + s))
@@ -333,9 +383,13 @@ def build_mage():
         rigid.append((piece, bone))
     for piece in make_head(P, skin_m, eye, beard_m):
         rigid.append((piece, "Head"))
-    # Long white beard and moustache
-    rigid.append((tube("Beard", (0, -0.075, 1.6), (0, -0.1, 1.38), 0.06, 0.012, beard_m, segs=12, squash=(1, 0.6)), "Head"))
-    rigid.append((sphere("Moustache", (0, -0.1, 1.615), (0.05, 0.02, 0.014), beard_m), "Head"))
+    # Full white beard: covers the cheeks and jaw, then flows to a point
+    rigid.append((sphere("BeardJaw", (0, -0.045, 1.6), (0.09, 0.07, 0.075), beard_m, segs=20, rings=12), "Head"))
+    rigid.append((tube("Beard", (0, -0.085, 1.58), (0, -0.125, 1.33), 0.075, 0.008, beard_m, segs=14, squash=(1, 0.55)), "Head"))
+    for sx in (1, -1):
+        # Drooping moustache and bushy eyebrows
+        rigid.append((tube("Moustache", (sx * 0.008, -0.106, 1.625), (sx * 0.06, -0.09, 1.585), 0.016, 0.005, beard_m, segs=8), "Head"))
+        rigid.append((sphere("BushyBrow", (sx * 0.038, -0.093, 1.692), (0.03, 0.016, 0.013), beard_m, rot=(0, sx * -12, 0)), "Head"))
     rigid.append((sphere("HairBack", (0, 0.04, 1.64), (0.1, 0.09, 0.1), beard_m), "Head"))
     # Pointed hat with a wide brim and a band
     rigid.append((lathe("HatBrim", [(0.0, 0.0), (0.24, 0.0), (0.25, 0.01), (0.12, 0.03), (0.0, 0.03)], robe, segs=28, center=(0, 0.005, 1.735)), "Head"))
@@ -349,7 +403,12 @@ def build_mage():
         a = k * 2 * math.pi / 3
         off = Vector((math.cos(a) * 0.045, 0, math.sin(a) * 0.045))
         rigid.append((tube("Prong", g + Vector((0, -0.6, 0)), g + Vector((0, -0.78, 0)) + off, 0.012, 0.006, gold, segs=6), "Hand.R"))
-    rigid.append((sphere("Crystal", g + Vector((0, -0.72, 0)), (0.045, 0.07, 0.045), crystal, segs=8, rings=4), "Hand.R"))
+    rigid.append((sphere("Crystal", g + Vector((0, -0.72, 0)), (0.05, 0.085, 0.05), crystal, segs=6, rings=3), "Hand.R"))
+    # Small shards floating around the crystal
+    for k in range(3):
+        a = k * 2 * math.pi / 3 + 0.5
+        c = g + Vector((math.cos(a) * 0.085, -0.73 + 0.03 * k, math.sin(a) * 0.085))
+        rigid.append((sphere("Shard", c, (0.012, 0.024, 0.012), crystal, segs=4, rings=2, rot=(20 * k, 0, 30)), "Hand.R"))
     rigid.append((torus("StaffRing", g + Vector((0, -0.58, 0)), 0.028, 0.009, gold, rot=(90, 0, 0)), "Hand.R"))
 
     _bind(arm, segs, soft, rigid)
@@ -408,20 +467,37 @@ def build_rogue():
     soft.append(box("SashTail", (-0.07, -0.12, 0.86), (0.06, 0.015, 0.28), crimson, bevel=0.006))
     for x in (0.12, -0.13):
         rigid.append((box("Pouch", (x, -0.07, 0.97), (0.06, 0.05, 0.07), leather, bevel=0.015), "Hips"))
-    # Short cape and hood
-    cape = lathe("Cape", [(0.17, 0.0), (0.22, -0.3), (0.25, -0.55)], cloth, segs=24, center=(0, 0.04, 1.46))
-    _keep_back_half(cape, y_min=0.02)
-    soft.append(cape)
+    # Ragged half-cape slung over the left shoulder
+    cape = kit.cloak("Cape", cloth, top=1.46, length=0.72, top_w=0.13, bottom_w=0.19, y0=0.12, curve=0.05,
+                     folds=4, fold_depth=0.022, ragged=0.07, tilt=0.05, x_shift=0.07, seed=7)
+    kit.skin(cape, arm, segs, only=["Chest", "Spine", "Hips"], sharp=2.0)
     for s in ("L", "R"):
         rigid.append((tube("Bracer." + s, P["elbow." + s].lerp(P["wrist." + s], 0.25), P["wrist." + s], 0.046, 0.041, leather), "LowerArm." + s))
         rigid.append((tube("Wrap." + s, P["knee." + s] + Vector((0, 0, -0.05)), P["ankle." + s] + Vector((0, 0, 0.12)), 0.058, 0.05, leather), "LowerLeg." + s))
-        rigid.append((sphere("Shoulder." + s, P["shoulder." + s] + Vector((0, 0, 0.03)), (0.08, 0.08, 0.05), leather), "UpperArm." + s))
+    # One studded shoulder guard (on the side without the cape)
+    sh = P["shoulder.R"]
+    rigid.append((sphere("ShoulderGuard", sh + Vector((-0.01, 0, 0.035)), (0.095, 0.095, 0.06), leather), "UpperArm.R"))
+    for k in range(3):
+        rigid.append((sphere("Stud", sh + Vector((-0.03 - 0.03 * k, -0.02, 0.085 - 0.02 * k)), 0.011, brass), "UpperArm.R"))
+    # Throwing knives strapped to the right thigh
+    th_a, th_b = P["hip.R"], P["knee.R"]
+    strap_c = th_a.lerp(th_b, 0.45)
+    rigid.append((torus("ThighStrap", strap_c, 0.082, 0.012, leather, rot=(0, 0, 0)), "UpperLeg.R"))
+    for k in range(3):
+        base = strap_c + Vector((-0.06 + 0.012 * k, -0.06 + 0.035 * k, -0.06))
+        rigid.append((box("Knife", base + Vector((0, 0, 0.08)), (0.006, 0.022, 0.1), steel, bevel=0.002, rot=(0, -12, 0)), "UpperLeg.R"))
+        rigid.append((box("KnifeHilt", base, (0.012, 0.018, 0.045), leather, bevel=0.003, rot=(0, -12, 0)), "UpperLeg.R"))
     _boots(P, rigid, leather, height=0.12)
     for piece, bone in make_hands(P, leather):
         rigid.append((piece, bone))
     for piece in make_head(P, skin_m, eye, brow):
         rigid.append((piece, "Head"))
-    rigid.append((_hood("Hood", cloth, size=0.98), "Head"))
+    hood_m, cowl = kit.hood("Hood", cloth, open_w=0.066, open_top=1.725, open_bottom=1.57)
+    rigid.append((hood_m, "Head"))
+    rigid.append((cowl, "Chest"))
+    # Scarf tails from the mask, trailing down the back of the neck
+    for k, sx in enumerate((0.02, -0.03)):
+        rigid.append((tube("ScarfTail", (sx, 0.09, 1.6), (sx * 2.5, 0.16 + 0.02 * k, 1.42 - 0.05 * k), 0.022, 0.012, crimson, segs=8, squash=(1, 0.35)), "Head"))
     # Mask over the lower face
     mask = sphere("Mask", (0, -0.012, 1.615), (0.098, 0.106, 0.07), crimson, segs=20, rings=10)
     _cut(mask, lambda co: co.z > 1.645)

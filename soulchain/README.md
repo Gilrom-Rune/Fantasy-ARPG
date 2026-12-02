@@ -12,13 +12,17 @@ so every detail can be changed by editing text:
 
 | Hero | Look | Weapon |
 |---|---|---|
-| Warrior | Plate armour, red tabard and cape, crested helm | Greatsword |
-| Ranger | Green hooded cloak, leather jerkin, quiver | Longbow |
-| Mage | Flowing robe with gold trim, pointed hat, long beard | Crystal staff |
-| Rogue | Dark leathers, hood and mask, crossed belts | Twin daggers |
+| Warrior | Plate armour, knight's helm with a red plume, folded cape, tabard with a gold cross | Greatsword |
+| Ranger | Draped hood and cowl, ragged woodland cloak, leather jerkin, quiver on the back | Recurve longbow |
+| Mage | Robe with gold trim, tall collar, pointed hat, full white beard | Staff with a glowing crystal and floating shards |
+| Rogue | Dark leathers, draped hood and mask with scarf tails, half-cape, thigh knives | Twin daggers |
 
 All four share **one skeleton**, so every animation works on every hero.
 Animations: Idle, Run, Attack, Attack2, Cast, Hit, Death.
+
+### Check a design
+`tools/turnaround.gd` renders a hero from the front, three-quarter, side and
+back, plus a face close-up (see `CLAUDE.md` for the command).
 
 ### See them
 Open this folder (`soulchain/project.godot`) in Godot 4.7 and press **F5**.
