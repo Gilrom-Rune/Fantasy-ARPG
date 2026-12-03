@@ -268,10 +268,11 @@ def make_beard(name, materials, base_mat, skull, seed=5, chin_length=0.04, moust
     return pieces
 
 
-def make_hands(P, material):
+def make_hands(P, material, glove=None):
     """Hands with a palm, a thumb and four 3-jointed fingers. Hands listed in
-    P["grips"] are closed around a weapon handle, the others relaxed."""
-    return kit.make_hand_meshes(P, material)
+    P["grips"] are closed around a weapon handle, the others relaxed.
+    glove: material for fingerless gloves."""
+    return kit.make_hand_meshes(P, material, glove)
 
 
 def torso(lo, hi, half_width=0.175):
@@ -965,7 +966,14 @@ def build_chainwarden():
     soft.append(body)
     # Trousers and a fitted leather jerkin over the shirt
     soft.append(kit.shell(body, "Trousers", trousers, lambda co: 0.2 < co.z < 1.02, offset=0.008, thickness=0.005))
-    soft.append(kit.shell(body, "Jerkin", leather, torso(0.98, 1.4), offset=0.022, thickness=0.01))
+    jerkin, jerkin_hem = kit.shell(body, "Jerkin", leather, torso(0.98, 1.4), offset=0.022, thickness=0.01,
+                                   smooth_edge=6, trim=dark_leather, trim_radius=0.006)
+    soft.append(jerkin)
+    soft.append(jerkin_hem)
+    # Loose shirt sleeves with folds, bunching above the bracers
+    for s in ("L", "R"):
+        soft.append(kit.sleeve(body, "Sleeve." + s, shirt, P["shoulder." + s], P["elbow." + s], P["wrist." + s],
+                               seed=3 if s == "L" else 4, bunch_at=0.32))
     # Neat stitched collar along the jerkin's top edge
     rigid.append((torus("JerkinCollar", (0, -0.005, 1.395), 0.13, 0.018, dark_leather, scale=(1.05, 0.88, 1.0), rot=(-8, 0, 0)), "Chest"))
     # Lacing down the jerkin front
@@ -998,12 +1006,42 @@ def build_chainwarden():
     rigid.append((sphere("Clasp", (0.1, -0.1, 1.47), 0.02, iron, segs=10, rings=6), "Chest"))
 
     for s in ("L", "R"):
-        rigid.append((tube("Bracer." + s, P["elbow." + s].lerp(P["wrist." + s], 0.3), P["wrist." + s], 0.05, 0.044, dark_leather), "LowerArm." + s))
-        for k in range(2):
-            strap_c = P["elbow." + s].lerp(P["wrist." + s], 0.45 + 0.3 * k)
-            rigid.append((torus("BracerStrap." + s, strap_c, 0.05, 0.006, leather, rot=(0, 45 if s == "L" else -45, 0)), "LowerArm." + s))
+        el, wr = P["elbow." + s], P["wrist." + s]
+        b0, b1 = el.lerp(wr, 0.32), wr + (wr - el).normalized() * 0.005
+        rigid.append((tube("Bracer." + s, b0, b1, 0.051, 0.045, dark_leather), "LowerArm." + s))
+        axis = (b1 - b0).normalized()
+        tilt = (0, 45 if s == "L" else -45, 0)
+        # Stitched rolled rims at both ends
+        for end, r in ((b0, 0.052), (b1, 0.046)):
+            rigid.append((torus("BracerRim." + s, end, r, 0.0045, leather, rot=tilt, segs=24, rings=6), "LowerArm." + s))
+        # Criss-cross lacing along the outside of the forearm
+        perp = axis.cross(Vector((0, 1, 0))).normalized()
+        out_dir = -perp if s == "L" else perp
+        out_dir = axis.cross(out_dir).cross(axis).normalized()
+        if out_dir.z < 0:
+            out_dir = -out_dir
+        side_dir = axis.cross(out_dir).normalized()
+        lace = mat("Lace", (0.5, 0.38, 0.24), rough=0.8)
+        n = 5
+        for k in range(n):
+            t0, t1 = 0.12 + 0.76 * k / n, 0.12 + 0.76 * (k + 1) / n
+            for sgn in (1, -1):
+                p0 = b0.lerp(b1, t0) + out_dir * 0.05 + side_dir * 0.012 * sgn
+                p1 = b0.lerp(b1, t1) + out_dir * 0.047 - side_dir * 0.012 * sgn
+                rigid.append((tube("BracerLace." + s, p0, p1, 0.0022, 0.0022, lace, segs=5), "LowerArm." + s))
+        # Buckled strap round the upper arm
+        ua = P["shoulder." + s].lerp(el, 0.55)
+        rigid.append((torus("ArmStrap." + s, ua, 0.066, 0.006, dark_leather, rot=tilt, segs=24, rings=6), "UpperArm." + s))
+    # Layered leather shoulder guard on the left shoulder, strapped on
+    # (flattened and tilted down the arm so it reads as stiff leather plates, not a dome)
+    from mathutils import Matrix
+    sh = P["shoulder.L"]
+    squash = Matrix.Translation(sh) @ Matrix.Rotation(math.radians(-12), 4, 'Y') @ Matrix.Diagonal((1.0, 0.9, 0.55, 1.0)) @ Matrix.Translation(-sh)
+    for piece in kit.pauldron("ShoulderGuard", sh, "L", leather, trim=dark_leather, plates=3, size=0.78):
+        piece.data.transform(squash)
+        rigid.append((piece, "UpperArm.L"))
     _boots(P, rigid, dark_leather, cuff=leather, height=0.3)
-    for piece, bone in make_hands(P, skin_m):
+    for piece, bone in make_hands(P, skin_m, glove=dark_leather):
         rigid.append((piece, bone))
 
     # Head: weathered face, shoulder-length hair, rugged short beard

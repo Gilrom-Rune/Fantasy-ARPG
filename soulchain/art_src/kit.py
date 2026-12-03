@@ -634,18 +634,27 @@ def sculpt(obj, bumps):
     return obj
 
 
-def shell(source, name, material, keep, offset=0.02, thickness=0.012, bumps=None):
+def shell(source, name, material, keep, offset=0.02, thickness=0.012, bumps=None, trim=None, trim_radius=0.005,
+          smooth_edge=0):
     """Clothing or armour that hugs the body: a copy of the body's surface,
     pushed out by `offset`, keeping only the vertices where keep(co) is True,
-    then given thickness. Because it follows the body, muscles show through."""
+    then given thickness. Because it follows the body, muscles show through.
+    smooth_edge: passes that even out the cut edge (no ragged stair-steps).
+    trim: a material for a rolled/stitched hem along every open edge.
+    Returns the shell, or (shell, trim) when trim is given."""
     me = source.data.copy()
     obj = link(bpy.data.objects.new(name, me))
     me.update()
     for v in me.vertices:
         v.co = v.co + v.normal * offset
     _delete_verts(obj, lambda co: not keep(co))
+    if smooth_edge:
+        _smooth_boundary(obj, smooth_edge)
     if bumps:
         sculpt(obj, bumps)
+    hem = None
+    if trim is not None:
+        hem = _edge_trim(obj, name + "Trim", trim, trim_radius)
     me.materials.clear()
     me.materials.append(material)
     if thickness > 0:
@@ -653,7 +662,85 @@ def shell(source, name, material, keep, offset=0.02, thickness=0.012, bumps=None
         sol.thickness = thickness
         sol.offset = 1.0
         obj = bake_modifiers(obj, material)
-    return obj
+    return (obj, hem) if trim is not None else obj
+
+
+def _boundary_loops(bm):
+    """Open edges of a mesh, as lists of connected vertices."""
+    edges = [e for e in bm.edges if e.is_boundary]
+    nbr = {}
+    for e in edges:
+        a, b = e.verts
+        nbr.setdefault(a, []).append(b)
+        nbr.setdefault(b, []).append(a)
+    return nbr
+
+
+def _smooth_boundary(obj, passes):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    nbr = _boundary_loops(bm)
+    for _ in range(passes):
+        new = {v: (v.co + sum((n.co for n in ns), Vector()) / len(ns)) * 0.5 for v, ns in nbr.items() if len(ns) == 2}
+        for v, co in new.items():
+            v.co = co
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def _edge_trim(obj, name, material, radius):
+    """A rolled hem: a small tube along every open edge of the mesh."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    pieces = []
+    for e in bm.edges:
+        if e.is_boundary:
+            a, b = e.verts[0].co.copy(), e.verts[1].co.copy()
+            ext = (b - a) * 0.25
+            pieces.append(tube(name, a - ext, b + ext, radius, radius, material, segs=6))
+    bm.free()
+    return join(name, pieces) if pieces else None
+
+
+def sleeve(source, name, material, a, b, c, radius=0.09, offset=0.012, folds=1.0, seed=2, bunch_at=0.85):
+    """A loose shirt sleeve over an arm (shoulder a, elbow b, wrist c): a
+    shell of the arm pushed out, with cloth folds - wrinkles along the arm,
+    creases at the elbow, and fabric bunching near the end (above a cuff or
+    bracer, at `bunch_at` along the forearm)."""
+    import random
+    rnd = random.Random(seed)
+    a, b, c = Vector(a), Vector(b), Vector(c)
+
+    def on_arm(co):
+        if _seg_dist(co, a, b) < radius:
+            return (co - a).dot(b - a) > -0.02
+        if _seg_dist(co, b, c) < radius * 0.9:
+            t = (co - b).dot(c - b) / (c - b).length_squared
+            return t < bunch_at + 0.04
+        return False
+    bumps = []
+    for (p0, p1, n_rings, strength) in ((a, b, 4, 0.004), (b, c, 4, 0.0035)):
+        axis = (p1 - p0).normalized()
+        perp1 = axis.cross(Vector((0, 1, 0))).normalized()
+        perp2 = axis.cross(perp1).normalized()
+        for k in range(n_rings):
+            t = (k + 0.5 + rnd.uniform(-0.2, 0.2)) / n_rings
+            centre = p0.lerp(p1, t)
+            for j in range(5):
+                ang = j * 2 * math.pi / 5 + rnd.uniform(0, 1)
+                d = perp1 * math.cos(ang) + perp2 * math.sin(ang)
+                bumps.append(Bump(centre + d * 0.055, (0.022, 0.022, 0.022),
+                                  strength * folds * (1 if (j + k) % 2 else -0.7), mirror=False))
+    # Elbow creases and bunching above the cuff
+    for j in range(6):
+        ang = j * math.pi / 3
+        axis = (c - b).normalized()
+        perp1 = axis.cross(Vector((0, 1, 0))).normalized()
+        perp2 = axis.cross(perp1).normalized()
+        d = perp1 * math.cos(ang) + perp2 * math.sin(ang)
+        bumps.append(Bump(b + d * 0.045, (0.016, 0.016, 0.016), -0.004 * folds, mirror=False))
+        bumps.append(Bump(b.lerp(c, bunch_at - 0.06) + d * 0.05, (0.018, 0.018, 0.014), 0.006 * folds, mirror=False))
+    return shell(source, name, material, on_arm, offset=offset, thickness=0.004, bumps=bumps, smooth_edge=4)
 
 
 def pauldron(name, shoulder, side, material, trim=None, plates=3, size=1.0):
@@ -861,21 +948,29 @@ def oriented_box(name, center, axes, size, material, bevel=0.006):
     return b
 
 
-def make_hand_meshes(P, material):
+def make_hand_meshes(P, material, glove=None):
     """Palm, knuckles, finger segments and thumb for both hands.
+    glove: a material for fingerless gloves (palm, knuckles and the first
+    finger joint are leather; the rest of the fingers are bare).
     Returns [(piece, bone)] - each piece moves rigidly with its bone."""
     out = []
+    g = glove or material
     for side in ("L", "R"):
         w, u, v, p = hand_frame(P, side)
         palm_c = w + u * 0.048
-        out.append((oriented_box("Palm." + side, palm_c, (u, v, p), (0.085, 0.078, 0.03), material, bevel=0.01), "Hand." + side))
+        out.append((oriented_box("Palm." + side, palm_c, (u, v, p), (0.088, 0.081, 0.033) if glove else (0.085, 0.078, 0.03),
+                                 g, bevel=0.01), "Hand." + side))
+        if glove:
+            out.append((tube("GloveCuff." + side, w - u * 0.012, w + u * 0.012, 0.038, 0.037, g, segs=12, squash=(1.0, 0.7)), "Hand." + side))
         for name, pts in hand_layout(P, side).items():
             r = 0.0105 if name == "Thumb" else 0.0088
             for k in range(3):
-                piece = tube("%s%d.%s" % (name, k + 1, side), pts[k], pts[k + 1], r * (1 - 0.08 * k), r * (0.92 - 0.08 * k), material, segs=8)
+                m = g if (glove and k == 0) else material
+                grow = 1.12 if (glove and k == 0) else 1.0
+                piece = tube("%s%d.%s" % (name, k + 1, side), pts[k], pts[k + 1], r * (1 - 0.08 * k) * grow, r * (0.92 - 0.08 * k) * grow, m, segs=8)
                 out.append((piece, "%s%d.%s" % (name, k + 1, side)))
-                out.append((sphere("Joint", pts[k + 1], r * (0.9 - 0.08 * k), material, segs=8, rings=5), "%s%d.%s" % (name, k + 1, side)))
-            out.append((sphere("Knuckle", pts[0], r * 1.05, material, segs=8, rings=5), "Hand." + side))
+                out.append((sphere("Joint", pts[k + 1], r * (0.9 - 0.08 * k) * grow, m, segs=8, rings=5), "%s%d.%s" % (name, k + 1, side)))
+            out.append((sphere("Knuckle", pts[0], r * 1.05 * (1.1 if glove else 1.0), g, segs=8, rings=5), "Hand." + side))
     return out
 
 
