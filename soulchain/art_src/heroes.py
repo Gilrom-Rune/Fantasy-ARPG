@@ -167,9 +167,16 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4
     kit.sculpt(nose, [B(c + V((0.006, -0.107, -0.039)), (0.0035, 0.005, 0.003), -0.0025)])  # nostrils
     parts = [head, nose]
     # Lips: a slightly darker, ruddier upper and lower lip
-    lip_m = mat("Lips", (0.62, 0.38, 0.33), rough=0.55)
-    parts.append(tube("UpperLip", c + V((-0.019, -0.099, -0.058)), c + V((0.019, -0.099, -0.058)), 0.0042, 0.0042, lip_m, segs=10, squash=(0.8, 1.0)))
-    parts.append(tube("LowerLip", c + V((-0.016, -0.097, -0.0665)), c + V((0.016, -0.097, -0.0665)), 0.005, 0.005, lip_m, segs=10, squash=(0.8, 1.0)))
+    lip_m = mat("Lips", (0.66, 0.45, 0.4), rough=0.6)
+    for lip_name, z, half, r, y in (("UpperLip", -0.0585, 0.018, 0.0034, -0.0945), ("LowerLip", -0.0662, 0.015, 0.0042, -0.0925)):
+        pts = [c + V((x * half, y + 0.007 * abs(x) ** 2, z + (0.0015 if lip_name == "UpperLip" else -0.001) * (1 - x * x)))
+               for x in (-1.0, -0.5, 0.0, 0.5, 1.0)]
+        lip = kit.skin_body(lip_name, [tuple(q) for q in pts], [(0, 1), (1, 2), (2, 3), (3, 4)],
+                            [(r * 0.45, r * 0.4), (r * 0.9, r * 0.8), (r, r * 0.85), (r * 0.9, r * 0.8), (r * 0.45, r * 0.4)],
+                            lip_m, subdiv=2)
+        parts.append(lip)
+    parts.append(tube("MouthLine", c + V((-0.016, -0.0955, -0.0625)), c + V((0.016, -0.0955, -0.0625)), 0.0011, 0.0011,
+                      mat("MouthDark", (0.25, 0.13, 0.12), rough=0.8), segs=6))
     sclera = mat("EyeWhite", (0.74, 0.71, 0.67), rough=0.3)
     iris_m = mat("Iris", iris, rough=0.2)
     pupil = mat("Pupil", (0.02, 0.02, 0.02), rough=0.1)
@@ -202,27 +209,62 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4
     return parts
 
 
-def make_beard(name, materials, base_mat, length=(0.02, 0.035), seed=5):
-    """A short beard of real strands over a stubble shadow, following the jaw
-    and chin and leaving the lips and cheeks clear. Returns the pieces."""
+def make_beard(name, materials, base_mat, skull, seed=5, chin_length=0.04, moustache=True):
+    """A realistic short beard and moustache grown from the face itself:
+    ~3000 fine hairs lying along the skin, combed down; short on the cheeks,
+    longer on the jaw, longest at the chin; thinning out toward the cheek
+    line; a moustache that sweeps out and down over the mouth corners; and a
+    stubble shadow underneath. `skull` is the head mesh from make_head()."""
     c = HEAD_C
+    V = Vector
 
-    def beard_area(p):
-        rel = p - c
-        if rel.z > -0.035 or rel.y > 0.035:       # below the cheeks, in front of the ears
-            return False
-        if abs(rel.x) < 0.03 and rel.y < -0.08 and -0.075 < rel.z < -0.045:  # lips
-            return False
-        return True
-    jaw_c = c + Vector((0, -0.012, -0.04))
-    jaw_r = (0.066, 0.096, 0.07)
-    shadow = sphere(name + "Shadow", jaw_c, (jaw_r[0] * 1.02, jaw_r[1] * 1.02, jaw_r[2] * 1.03), base_mat, segs=40, rings=30)
-    kit._delete_verts(shadow, lambda co: not beard_area(co))
-    pieces = [shadow]
-    pieces += kit.hair_strands(name, materials, jaw_c, jaw_r, obstacles=[], clumps=320, per_clump=5, length=length,
-                               flow=(0, -0.35, -1.0), hairline=beard_area, seed=seed, width=(0.0035, 0.001),
-                               segments=5, wave=0.0006, gravity=0.3, shell=(1.02, 1.07), hug=True,
-                               keep_clear=lambda q: abs((q - c).x) < 0.026 and (q - c).y < -0.085 and -0.074 < (q - c).z < -0.046)
+    def smooth(a, b, x):
+        t = max(0.0, min(1.0, (x - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+
+    def lips(q, pad=0.0):
+        r = q - c
+        return abs(r.x) < 0.022 + pad and r.y < -0.085 and -0.0715 - pad < r.z < -0.053 + pad
+
+    def beard_density(q):
+        r = q - c
+        if r.y > 0.04 or lips(q):
+            return 0.0
+        # cheek line: a soft, sloping edge from in front of the ear down to the mouth corner
+        top = -0.018 - 0.04 * smooth(0.02, -0.095, r.y)
+        edge = smooth(top + 0.006, top - 0.028, r.z)
+        sideburn = smooth(0.035, 0.0, r.y) if r.y > 0 else 1.0
+        return edge * sideburn
+
+    def beard_length(q):
+        r = q - c
+        chin = smooth(0.045, 0.0, abs(r.x)) * smooth(-0.07, -0.1, r.z)
+        jaw = smooth(-0.04, -0.08, r.z)
+        return 0.009 + 0.011 * jaw + (chin_length - 0.02) * chin
+
+    def beard_dir(q):
+        r = q - c
+        return V((r.x * 0.6, -0.35, -1.0))  # down, a little forward and outward
+
+    pieces = []
+    # Stubble shadow: a thin dark film on the skin under the beard
+    shadow = kit.shell(skull, name + "Shadow", base_mat, lambda q: beard_density(q) > 0.85 and not lips(q, 0.003),
+                       offset=0.0006, thickness=0.0)
+    pieces.append(shadow)
+    pieces += kit.surface_hair(name, materials, skull, 6500, beard_density, beard_length, beard_dir, seed=seed,
+                               width=(0.0011, 0.00035), lift=(0.0006, 0.003), curl=0.0018,
+                               keep_clear=lambda q: lips(q, -0.003))
+    if moustache:
+        def m_density(q):
+            r = q - c
+            return 1.0 if (abs(r.x) < 0.03 and r.y < -0.09 and -0.054 < r.z < -0.04) else 0.0
+
+        def m_dir(q):
+            r = q - c
+            sx = 1.0 if r.x >= 0 else -1.0
+            return V((sx * (0.6 + 12 * abs(r.x)), -0.1, -1.0))  # out and down toward the mouth corners
+        pieces += kit.surface_hair(name + "Moustache", materials, skull, 700, m_density, lambda q: 0.016, m_dir,
+                                   seed=seed + 1, width=(0.0014, 0.0003), lift=(0.0008, 0.0055), curl=0.0015)
     return pieces
 
 
@@ -965,7 +1007,8 @@ def build_chainwarden():
         rigid.append((piece, bone))
 
     # Head: weathered face, shoulder-length hair, rugged short beard
-    for piece in make_head(P, skin_m, eye, hair, jaw=1.15):
+    head_parts = make_head(P, skin_m, eye, hair, jaw=1.15)
+    for piece in head_parts:
         rigid.append((piece, "Head"))
     c = head_c
     # Hair: a dark under-layer on the scalp, then ~450 fine strands grown in
@@ -997,19 +1040,9 @@ def build_chainwarden():
         # On the scalp hair is fixed to the head; only the hanging lengths swing.
         kit.pin_above(strand_mesh, "Head", z_full=c.z - 0.01, z_free=c.z - 0.11)
 
-    # Short rugged beard and moustache made of strands
-    for piece in make_beard("Beard", hair_shades, beard_m, length=(0.014, 0.026)):
+    # Short rugged beard and moustache grown from the skin
+    for piece in make_beard("Beard", hair_shades, beard_m, head_parts[0], chin_length=0.04):
         rigid.append((piece, "Head"))
-    # Moustache: fine strands from under the nose, draping down over the
-    # corners of the upper lip
-    for sx in (1, -1):
-        for k in range(10):
-            a = c + Vector((sx * (0.003 + 0.0025 * k), -0.108 + 0.0009 * k, -0.049 - 0.0004 * k))
-            mid = a + Vector((sx * (0.006 + 0.0006 * k), -0.002, -0.006))
-            b = mid + Vector((sx * 0.003, 0.003, -0.008 - 0.0012 * k))
-            rigid.append((tube("MoustacheHair", a, mid, 0.0018, 0.0014, hair_shades[k % 4], segs=5), "Head"))
-            rigid.append((tube("MoustacheHair", mid, b, 0.0014, 0.0005, hair_shades[k % 4], segs=5), "Head"))
-
 
     # One soul chain wound round the left forearm, its broken end hanging free
     wrap = kit.spiral(P["elbow.L"].lerp(P["wrist.L"], 0.2), P["wrist.L"], 0.058, 2.0, phase=1.0)

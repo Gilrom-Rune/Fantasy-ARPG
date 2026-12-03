@@ -1082,3 +1082,106 @@ def pin_above(obj, bone, z_full, z_free):
             if g.group == pin.index:
                 cur = g.weight
         pin.add([v.index], cur * (1.0 - k) + k, 'REPLACE')
+
+
+# ---------------------------------------------------------------------------
+# Facial hair grown on the actual skin surface
+# ---------------------------------------------------------------------------
+
+def surface_hair(name, materials, surface, count, area, length, direction, *, seed=3, width=(0.0016, 0.0003),
+                 lift=(0.0006, 0.0028), segments=6, curl=0.002, keep_clear=None):
+    """Grows short hairs from the skin of `surface` (a mesh object) - for
+    beards, moustaches and stubble.
+      area(p) -> 0..1: how dense the hair is at skin point p (0 = none)
+      length(p) -> metres: hair length at p
+      direction(p) -> Vector: which way it is combed at p (it is laid flat
+                    along the skin, so only the along-skin part matters)
+    Each hair follows the curve of the skin, sitting `lift` above it (root ->
+    tip), with a slight random curl. Returns one mesh per material."""
+    import random
+    from mathutils.bvhtree import BVHTree
+    rnd = random.Random(seed)
+    bm_src = bmesh.new()
+    bm_src.from_mesh(surface.data)
+    bm_src.transform(surface.matrix_world)
+    bmesh.ops.triangulate(bm_src, faces=bm_src.faces)
+    bm_src.faces.ensure_lookup_table()
+    tree = BVHTree.FromBMesh(bm_src)
+    # Pick candidate faces (weighted by area) inside the beard region.
+    faces, weights = [], []
+    for f in bm_src.faces:
+        a = area(f.calc_center_median())
+        if a > 0:
+            faces.append([v.co.copy() for v in f.verts])
+            weights.append(f.calc_area() * a)
+    bm_src.free()
+    if not faces:
+        return []
+    out = {m.name: bmesh.new() for m in materials}
+    for _ in range(count):
+        tri = rnd.choices(faces, weights)[0]
+        r1, r2 = rnd.random(), rnd.random()
+        if r1 + r2 > 1:
+            r1, r2 = 1 - r1, 1 - r2
+        p = tri[0] + (tri[1] - tri[0]) * r1 + (tri[2] - tri[0]) * r2
+        dens = area(p)
+        if rnd.random() > dens:  # sparser toward the edges
+            continue
+        total = length(p) * rnd.uniform(0.75, 1.15) * (0.45 + 0.55 * dens)
+        w_scale = 0.55 + 0.45 * dens  # finer hairs at the thin edges
+        step = total / segments
+        bend = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * curl
+        path = []
+        q = p
+        free = False
+        for k in range(segments + 1):
+            t = k / segments
+            loc, n, _, dist = tree.find_nearest(q)
+            if loc is None:
+                break
+            if not free and dist < 0.006:
+                q = loc + n * (lift[0] + (lift[1] - lift[0]) * t)
+            else:
+                free = True  # past the edge of the skin (e.g. under the chin): just hang
+            path.append(q)
+            d = Vector(direction(q))
+            if not free:
+                d = d - n * d.dot(n)  # lay it along the skin
+            if d.length < 1e-6:
+                break
+            d = d.normalized() + bend * t * 70
+            q = q + d.normalized() * step
+        if len(path) < 3:
+            continue
+        if keep_clear and any(keep_clear(x) for x in path):
+            continue
+        bm = out[rnd.choice(materials).name]
+        _hair_ribbon(bm, path, tree, (width[0] * w_scale, width[1] * w_scale))
+    objs = []
+    for m in materials:
+        bm = out[m.name]
+        if len(bm.verts):
+            objs.append(_finish(bm, name + "_" + m.name, m, smooth=True))
+        else:
+            bm.free()
+    return objs
+
+
+def _hair_ribbon(bm, path, tree, width):
+    """A tapered flat strand lying flat against the skin."""
+    n = len(path)
+    prev = None
+    for k, p in enumerate(path):
+        d = (path[min(k + 1, n - 1)] - path[max(k - 1, 0)]).normalized()
+        _, nrm, _, _ = tree.find_nearest(p)
+        side = d.cross(nrm) if nrm is not None else d.cross(Vector((0, 0, 1)))
+        if side.length < 1e-6:
+            side = d.cross(Vector((1, 0, 0)))
+        side.normalize()
+        t = k / max(1, n - 1)
+        w = (width[0] + (width[1] - width[0]) * t) * 0.5
+        a = bm.verts.new(p + side * w)
+        b = bm.verts.new(p - side * w)
+        if prev:
+            bm.faces.new((prev[0], prev[1], b, a))
+        prev = (a, b)
