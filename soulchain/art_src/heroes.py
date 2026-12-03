@@ -781,6 +781,143 @@ def build_warrior_animations(arm):
     kit.animate(arm, "Attack2", [(1, ready), (10, up), (16, chop), (22, chop), (34, ready)], 34)
 
 
+def build_chainwarden():
+    """THE CHAINWARDEN - a knight in blackened, rust-eaten plate, bound in
+    ghostly soul chains. Closed great helm with glowing eyes; tattered cape;
+    jagged greatsword with glowing runes. Made for a dark, evil-ruled world:
+    dark materials everywhere, one bright accent (soul blue)."""
+    kit.reset_scene()
+    P = kit.body_points(build=1.1)
+    arm, segs = kit.build_armature(P)
+
+    black = mat("BlackSteel", (0.13, 0.13, 0.15), rough=0.55, metal=0.85)
+    iron = mat("WornIron", (0.3, 0.29, 0.29), rough=0.6, metal=0.8)
+    rust = mat("Rust", (0.42, 0.19, 0.08), rough=0.85, metal=0.3)
+    leather = mat("WornLeather", (0.17, 0.12, 0.09), rough=0.85)
+    rag = mat("Ash", (0.2, 0.19, 0.19), rough=0.95)
+    rag_dark = mat("AshDark", (0.11, 0.1, 0.1), rough=0.95)
+    soul = mat("SoulGlow", (0.15, 0.55, 1.0), rough=0.3, emit=1.6)
+    soul_chain = mat("SoulChain", (0.12, 0.45, 0.9), rough=0.25, metal=0.4, emit=0.9)
+    mail = mat("DarkMail", (0.09, 0.09, 0.1), rough=0.6, metal=0.7)
+
+    soft, rigid = [], []
+    body = make_body(P, mail, build=1.1, muscle=0.3)
+    soft.append(body)
+
+    # Breastplate shaped to the body, with a raised ridge
+    plate = kit.shell(body, "Breastplate", black, torso(1.04, 1.46), offset=0.03, thickness=0.014,
+                      bumps=[kit.Bump((0, -0.16, 1.27), (0.012, 0.06, 0.16), 0.012, False)])
+    soft.append(plate)
+    bpy.context.view_layer.update()
+    # A glowing crack across the breastplate (soul light leaking out)
+    crack = []
+    for (x, z) in [(-0.11, 1.38), (-0.07, 1.33), (-0.08, 1.29), (-0.03, 1.25), (-0.04, 1.2), (0.01, 1.16)]:
+        sp = kit.surface_point(plate, x, z)
+        if sp:
+            crack.append(sp)
+    for a, b in zip(crack, crack[1:]):
+        soft.append(tube("Crack", a, b, 0.006, 0.004, soul, segs=6))
+    rigid.append((torus("Gorget", (0, 0, 1.475), 0.088, 0.03, black, scale=(1.0, 0.95, 1.1)), "Chest"))
+    rigid.append((torus("Belt", (0, 0, 1.02), 0.16, 0.026, leather, scale=(1.0, 0.8, 1)), "Hips"))
+    rigid.append((box("Buckle", (0, -0.13, 1.02), (0.07, 0.02, 0.06), rust, bevel=0.01), "Hips"))
+    # Tattered loincloth front and back, and a long ragged cape
+    front = kit.cloak("Loin", rag_dark, top=1.0, length=0.5, top_w=0.1, bottom_w=0.13, y0=0.13, curve=0.015,
+                      folds=2, fold_depth=0.01, ragged=0.08, tilt=0.0, thickness=0.008, seed=11)
+    _flip_front(front)
+    soft.append(front)
+    soft.append(kit.cloak("LoinBack", rag_dark, top=1.0, length=0.45, top_w=0.1, bottom_w=0.13, y0=0.13, curve=0.015,
+                          folds=2, fold_depth=0.01, ragged=0.08, tilt=0.0, thickness=0.008, seed=12))
+    cape = kit.cloak("Cape", rag, top=1.46, length=1.1, top_w=0.17, bottom_w=0.34, y0=0.13, curve=0.07,
+                     folds=6, fold_depth=0.035, ragged=0.16, tilt=0.09, seed=5)
+    kit.skin(cape, arm, segs, only=["Chest", "Spine", "Hips"], sharp=2.0)
+
+    for s in ("L", "R"):
+        sx = 1 if s == "L" else -1
+        sh = P["shoulder." + s]
+        if s == "L":
+            # Oversized spiked pauldron on the left shoulder
+            for piece in kit.pauldron("Pauldron.L", sh, "L", black, trim=rust, plates=3, size=1.25):
+                rigid.append((piece, "UpperArm.L"))
+            for k, (dx, dz) in enumerate([(0.04, 0.09), (0.1, 0.07), (0.15, 0.03)]):
+                base = sh + Vector((dx, -0.01 + 0.03 * k, dz))
+                rigid.append((tube("Spike", base, base + Vector((0.03, 0.0, 0.11 - 0.02 * k)), 0.022, 0.002, iron, segs=8), "UpperArm.L"))
+        else:
+            for piece in kit.pauldron("Pauldron.R", sh, "R", black, trim=rust, plates=2, size=0.95):
+                rigid.append((piece, "UpperArm.R"))
+        rigid.append((tube("Rerebrace." + s, P["shoulder." + s].lerp(P["elbow." + s], 0.35), P["elbow." + s], 0.064, 0.056, black), "UpperArm." + s))
+        rigid.append((tube("Vambrace." + s, P["elbow." + s].lerp(P["wrist." + s], 0.1), P["wrist." + s], 0.058, 0.05, black), "LowerArm." + s))
+        rigid.append((sphere("Elbow." + s, P["elbow." + s], 0.052, iron), "LowerArm." + s))
+        rigid.append((tube("Cuisse." + s, P["hip." + s].lerp(P["knee." + s], 0.08), P["knee." + s] + Vector((0, -0.01, 0.06)), 0.1, 0.074, black), "UpperLeg." + s))
+        rigid.append((sphere("Knee." + s, P["knee." + s] + Vector((0, -0.035, 0)), (0.065, 0.052, 0.068), iron), "LowerLeg." + s))
+        rigid.append((tube("Greave." + s, P["knee." + s] + Vector((0, 0, -0.04)), P["ankle." + s] + Vector((0, 0, 0.04)), 0.07, 0.057, black), "LowerLeg." + s))
+        foot_c = P["ankle." + s].lerp(P["ball." + s], 0.55) + Vector((0, 0, -0.015))
+        rigid.append((box("Sabaton." + s, foot_c, (0.11, 0.21, 0.09), black, bevel=0.03), "Foot." + s))
+        rigid.append((box("Toe." + s, P["ball." + s].lerp(P["toe." + s], 0.5) + Vector((0, 0, -0.01)), (0.1, 0.1, 0.06), iron, bevel=0.025), "Toes." + s))
+        # Soul chains wound round each forearm
+        wrap = kit.spiral(P["elbow." + s].lerp(P["wrist." + s], 0.15), P["wrist." + s], 0.066, 2.2, phase=sx * 1.0)
+        rigid.append((kit.chain("ArmChain." + s, wrap, soul_chain, link=0.03, wire=0.0058), "LowerArm." + s))
+    for piece, bone in make_hands(P, black):
+        rigid.append((piece, bone))
+
+    # A broken chain hanging from the left wrist, ending in an open shackle
+    w = P["wrist.L"]
+    hang = [w + Vector((0.02, -0.01, 0)), w + Vector((0.05, 0.02, -0.12)), w + Vector((0.04, 0.05, -0.27)), w + Vector((0.01, 0.07, -0.38))]
+    rigid.append((kit.chain("HangingChain", hang, soul_chain, link=0.034), "LowerArm.L"))
+    shackle = torus("Shackle", hang[-1] + Vector((0, 0, -0.04)), 0.035, 0.009, iron, rot=(90, 0, 20))
+    kit._delete_verts(shackle, lambda co: co.x > hang[-1].x + 0.02 and co.z > hang[-1].z - 0.04)
+    rigid.append((shackle, "LowerArm.L"))
+    # Chains draped across the chest and back, shoulder to hip
+    across = [Vector((0.17, -0.12, 1.42)), Vector((0.06, -0.19, 1.3)), Vector((-0.08, -0.2, 1.17)), Vector((-0.16, -0.14, 1.05))]
+    rigid.append((kit.chain("ChestChain", across, soul_chain, link=0.034), "Chest"))
+
+    # Closed great helm: flat-topped, a glowing eye slit, a glowing crack, iron crown spikes
+    helm = tube("Helm", (0, 0.0, 1.53), (0, 0.0, 1.79), 0.122, 0.104, black, segs=20, squash=(1.0, 1.1))
+    # Pinch the front into a pointed "visor" edge so it isn't a plain bucket
+    for v in helm.data.vertices:
+        if v.co.y < -0.06:
+            v.co.y -= 0.025 * (1 - abs(v.co.x) / 0.12)
+    rigid.append((helm, "Head"))
+    rigid.append((sphere("HelmTop", (0, 0.0, 1.79), (0.104, 0.114, 0.035), black, segs=20, rings=8), "Head"))
+    rigid.append((torus("HelmRim", (0, 0.0, 1.545), 0.122, 0.012, iron, scale=(1, 1.1, 1)), "Head"))
+    rigid.append((box("EyeSlit", (0, -0.13, 1.68), (0.17, 0.02, 0.018), mat("Void", (0.01, 0.01, 0.015), rough=1.0), bevel=0.0), "Head"))
+    for sx in (1, -1):
+        rigid.append((sphere("GlowEye", (sx * 0.038, -0.137, 1.68), (0.02, 0.008, 0.008), soul, segs=8, rings=4), "Head"))
+        for k in range(4):
+            yy = -0.12 + 0.012 * k
+            rigid.append((box("BreathHole", (sx * 0.045, yy - 0.012, 1.6 - 0.025 * k), (0.008, 0.01, 0.008),
+                              mat("Void", (0.01, 0.01, 0.015)), bevel=0.0), "Head"))
+    crack_h = [Vector((0.09, -0.08, 1.78)), Vector((0.075, -0.095, 1.74)), Vector((0.09, -0.09, 1.71)), Vector((0.08, -0.1, 1.67))]
+    for a, b in zip(crack_h, crack_h[1:]):
+        rigid.append((tube("HelmCrack", a, b, 0.005, 0.004, soul, segs=6), "Head"))
+    for k in range(5):
+        a = math.radians(-60 + 30 * k)
+        base = Vector((math.sin(a) * 0.1, -math.cos(a) * 0.1, 1.81))
+        rigid.append((tube("Crown", base, base + Vector((0, 0, 0.07 + 0.03 * (k == 2))), 0.016, 0.002, iron, segs=6), "Head"))
+
+    # Jagged black greatsword with glowing runes down the blade
+    g = grip_point(P, "R")
+    rigid.append((tube("Grip", g + Vector((0, 0.1, 0)), g + Vector((0, -0.12, 0)), 0.018, 0.018, leather, segs=8), "Hand.R"))
+    rigid.append((sphere("Pommel", g + Vector((0, 0.115, 0)), 0.03, rust, segs=6, rings=4), "Hand.R"))
+    rigid.append((box("Guard", g + Vector((0, -0.128, 0)), (0.28, 0.04, 0.04), black, bevel=0.012), "Hand.R"))
+    for sx in (1, -1):
+        rigid.append((tube("GuardSpike", g + Vector((sx * 0.13, -0.128, 0)), g + Vector((sx * 0.17, -0.2, 0)), 0.02, 0.002, black, segs=6), "Hand.R"))
+    blade = box("Blade", g + Vector((0, -0.65, 0)), (0.09, 1.0, 0.018), black, bevel=0.005)
+    # Notch the edges so the blade looks jagged and battle-worn
+    for v in blade.data.vertices:
+        if abs(v.co.x) > 0.03:
+            k = int((v.co.y - g.y) * 18)
+            v.co.x *= 0.82 if k % 3 == 0 else 1.0
+    rigid.append((blade, "Hand.R"))
+    for k in range(6):
+        c = g + Vector((0, -0.25 - 0.13 * k, 0))
+        rigid.append((box("Rune", c, (0.016, 0.06, 0.022), soul, bevel=0.0, rot=(0, 0, 25 if k % 2 else -25)), "Hand.R"))
+    rigid.append((tube("Tip", g + Vector((0, -1.15, 0)), g + Vector((0, -1.27, 0)), 0.045, 0.002, black, segs=4, squash=(1, 0.2)), "Hand.R"))
+
+    _bind(arm, segs, soft, rigid)
+    build_warrior_animations(arm)
+    _export(arm, "chainwarden")
+
+
 def build_body_check():
     """Just the muscled body and head (no clothes), for checking anatomy."""
     kit.reset_scene()
@@ -799,7 +936,7 @@ def build_body_check():
     _export(arm, "body_check")
 
 
-HEROES = {"body_check": build_body_check, "warrior": build_warrior, "ranger": build_ranger, "mage": build_mage, "rogue": build_rogue}
+HEROES = {"body_check": build_body_check, "warrior": build_warrior, "ranger": build_ranger, "mage": build_mage, "rogue": build_rogue, "chainwarden": build_chainwarden}
 
 if __name__ == "__main__":
     names = [a for a in sys.argv[1:] if a in HEROES] or [h for h in HEROES if h != "body_check"]

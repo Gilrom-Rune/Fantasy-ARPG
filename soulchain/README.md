@@ -21,6 +21,14 @@ Bodies are sculpted with muscle definition (pecs, abs, shoulders, arms,
 legs) and armour/clothing is shaped to the body. All four share **one skeleton**, so every animation works on every hero.
 Animations: Idle, Run, Attack, Attack2, Cast, Hit, Death.
 
+### Concept: The Chainwarden (dark world)
+`chainwarden` is a darker, simpler hero concept for a survivors-style game
+in a world where evil has taken over: blackened rust-eaten plate, a closed
+great helm with glowing soul-blue eyes, ghostly soul chains wrapped around
+him, a tattered cape and a jagged rune greatsword.
+`tools/game_view.gd` shows a hero on dark ground from a survivors-style
+camera (or `--close` for a hero shot).
+
 ### Check a design
 `tools/turnaround.gd` renders a hero from the front, three-quarter, side and
 back, plus a face close-up (see `CLAUDE.md` for the command).

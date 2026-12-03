@@ -674,3 +674,67 @@ def pauldron(name, shoulder, side, material, trim=None, plates=3, size=1.0):
                              @ Matrix.Translation(Vector((sx * (0.02 + 0.012 * k) * size, 0, 0.035 * size - drop - 0.03))))
             parts.append(t)
     return parts
+
+
+# ---------------------------------------------------------------------------
+# Chains and surface details
+# ---------------------------------------------------------------------------
+
+def chain(name, points, material, link=0.034, wire=0.0065):
+    """Interlocking chain links following a path of points. Each link is an
+    oval ring turned 90 degrees from the one before, like a real chain."""
+    pts = [Vector(p) for p in points]
+    # Walk along the path, dropping a link every `step` metres.
+    step = link * 1.35
+    centers, dirs = [], []
+    carry = 0.0
+    for a, b in zip(pts, pts[1:]):
+        seg = b - a
+        length = seg.length
+        if length < 1e-6:
+            continue
+        d = seg / length
+        t = carry
+        while t < length:
+            centers.append(a + d * t)
+            dirs.append(d)
+            t += step
+        carry = t - length
+    pieces = []
+    for k, (c, d) in enumerate(zip(centers, dirs)):
+        up = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+        side = d.cross(up).normalized()
+        axis = side if k % 2 == 0 else d.cross(side).normalized()
+        x = axis.cross(d).normalized()
+        rot = Matrix((x, d, axis)).transposed().to_4x4()
+        ring = torus(name, (0, 0, 0), link * 0.42, wire, material, segs=14, rings=6, scale=(1.0, 1.6, 1.0))
+        ring.data.transform(Matrix.Translation(c) @ rot)
+        pieces.append(ring)
+    return join(name, pieces)
+
+
+def spiral(a, b, radius, turns, steps=40, phase=0.0):
+    """Points spiralling around the line from a to b (chains wrapped round an arm)."""
+    a, b = Vector(a), Vector(b)
+    d = (b - a).normalized()
+    up = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+    u = d.cross(up).normalized()
+    v = d.cross(u).normalized()
+    out = []
+    for i in range(steps + 1):
+        t = i / steps
+        ang = phase + turns * 2 * math.pi * t
+        out.append(a.lerp(b, t) + (u * math.cos(ang) + v * math.sin(ang)) * radius)
+    return out
+
+
+def surface_point(obj, x, z, from_y=-1.0, lift=0.002):
+    """Where a straight line at (x, z), shot from the front (or back with
+    from_y=+1), first hits obj. Used to lay details like cracks or emblems
+    exactly on a curved surface. Returns None if it misses."""
+    origin = Vector((x, from_y, z))
+    direction = Vector((0, -math.copysign(1, from_y), 0))
+    hit, loc, normal, _ = obj.ray_cast(origin, direction)
+    if not hit:
+        return None
+    return loc + normal * lift
