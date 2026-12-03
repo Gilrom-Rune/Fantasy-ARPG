@@ -135,15 +135,15 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4
     Lx = 1.0  # mirrored automatically by Bump
     kit.sculpt(head, [
         # Brow and forehead
-        B(c + V((0.031, -0.096, 0.034)), (0.03, 0.014, 0.01), 0.009),          # brow ridge
+        B(c + V((0.031, -0.097, 0.03)), (0.03, 0.014, 0.01), 0.009),           # brow ridge
         B(c + V((0, -0.1, 0.028)), (0.012, 0.012, 0.012), 0.004, False),        # between the brows
         B(c + V((0.08, -0.04, 0.035)), (0.02, 0.03, 0.03), -0.006),             # temples
         # Eyes
         B(c + V((0.032, -0.092, 0.012)), (0.019, 0.016, 0.013), -0.013),        # eye sockets
         B(c + V((0.034, -0.092, -0.008)), (0.018, 0.012, 0.006), 0.003),        # lower lid / under-eye
         # Cheeks
-        B(c + V((0.054, -0.074, -0.004)), (0.022, 0.02, 0.012), 0.009),         # cheekbones
-        B(c + V((0.05, -0.07, -0.042)), (0.018, 0.02, 0.016), -0.007),          # hollow cheeks
+        B(c + V((0.054, -0.072, -0.006)), (0.024, 0.022, 0.014), 0.0035),       # cheekbones (subtle)
+        B(c + V((0.05, -0.07, -0.042)), (0.02, 0.022, 0.018), -0.003),          # slight cheek hollow
         B(c + V((0.024, -0.1, -0.05)), (0.006, 0.01, 0.014), -0.003),           # nose-to-mouth lines
         # Mouth
         B(c + V((0, -0.106, -0.049)), (0.006, 0.01, 0.006), -0.003, False),     # groove under the nose
@@ -175,15 +175,18 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4
     pupil = mat("Pupil", (0.02, 0.02, 0.02), rough=0.1)
     for sx in (1, -1):
         e = c + V((sx * 0.031, -0.077, 0.012))  # eyeball centre, set into the socket
-        parts.append(sphere("Eyeball", e, 0.0102, sclera, segs=16, rings=12))
-        parts.append(sphere("Iris", e + V((0, -0.0091, 0)), (0.0049, 0.0019, 0.0049), iris_m, segs=14, rings=8))
-        parts.append(sphere("Pupil", e + V((0, -0.0106, 0)), (0.0022, 0.001, 0.0022), pupil, segs=10, rings=6))
-        # Eyelids: skin caps over the top and bottom of the eyeball (narrowed, steady gaze)
-        lid = sphere("UpperLid", e, 0.0112, skin_mat, segs=18, rings=12)
-        kit._delete_verts(lid, lambda co, e=e: co.z < e.z + 0.0022 or co.y > e.y + 0.004)
+        parts.append(sphere("Eyeball", e, 0.0094, sclera, segs=16, rings=12))
+        parts.append(sphere("Iris", e + V((0, -0.0084, 0)), (0.0047, 0.0019, 0.0047), iris_m, segs=14, rings=8))
+        parts.append(sphere("Pupil", e + V((0, -0.0098, 0)), (0.0021, 0.001, 0.0021), pupil, segs=10, rings=6))
+        # Eyelids: the upper lid covers the top of the iris and the lower lid
+        # rises to its bottom edge - a calm, steady gaze (no white above/below)
+        lid = sphere("UpperLid", e, 0.0104, skin_mat, segs=18, rings=12)
+        kit._delete_verts(lid, lambda co, e=e: co.z < e.z + 0.0012 + 0.0016 * abs(co.x - e.x) / 0.01 or co.y > e.y + 0.004)
         parts.append(lid)
-        low = sphere("LowerLid", e, 0.011, skin_mat, segs=18, rings=12)
-        kit._delete_verts(low, lambda co, e=e: co.z > e.z - 0.0058 or co.y > e.y + 0.004)
+        crease = tube("LidCrease", e + V((-0.009, -0.0075, 0.0052)), e + V((0.009, -0.0075, 0.0052)), 0.0016, 0.0016, skin_mat, segs=6)
+        parts.append(crease)
+        low = sphere("LowerLid", e, 0.0102, skin_mat, segs=18, rings=12)
+        kit._delete_verts(low, lambda co, e=e: co.z > e.z - 0.0042 or co.y > e.y + 0.004)
         parts.append(low)
         # Ear: flattened shell with a hollow inside
         ear = sphere("Ear", c + V((sx * 0.083, 0.018, -0.01)), (0.008, 0.019, 0.026), skin_mat, segs=16, rings=12, rot=(0, 0, sx * -12))
@@ -193,8 +196,8 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4
         if brow_mat:
             for k in range(14):
                 t = k / 13
-                a = c + V((sx * (0.013 + 0.036 * t), -0.106 + 0.013 * t * t, 0.033 + 0.006 * math.sin(t * 3.0) + 0.0015 * (k % 2)))
-                b = a + V((sx * 0.008, 0.0025, 0.0025 - 0.004 * t))
+                a = c + V((sx * (0.012 + 0.036 * t), -0.107 + 0.013 * t * t, 0.025 + 0.004 * t - 0.002 * t * t + 0.0013 * (k % 2)))
+                b = a + V((sx * 0.009, 0.0025, 0.001 - 0.002 * t))
                 parts.append(tube("BrowHair", a, b, 0.0019, 0.0006, brow_mat, segs=5, squash=(1.0, 0.6)))
     return parts
 
