@@ -738,3 +738,37 @@ def surface_point(obj, x, z, from_y=-1.0, lift=0.002):
     if not hit:
         return None
     return loc + normal * lift
+
+
+def blade(name, base, length, width, thickness, material, tip=0.18, taper=0.82, segs=12):
+    """A straight sword blade pointing along -Y from `base`: diamond
+    cross-section (raised centre ridge, sharp edges), straight edges that
+    narrow slightly toward the end, then a clean point. tip: length of the
+    point as a fraction of the blade."""
+    base = Vector(base)
+    bm = bmesh.new()
+    rings = []
+    body_end = 1.0 - tip
+    for i in range(segs + 1):
+        t = i / segs
+        if t <= body_end:
+            w = width * (1.0 - (1.0 - taper) * t / body_end)
+        else:
+            k = (t - body_end) / tip            # 0..1 along the point
+            w = width * taper * (1.0 - k ** 0.9)
+        w = max(w, 0.0005)
+        th = thickness * (w / width) ** 0.5
+        y = base.y - length * t
+        # left edge, top ridge, right edge, bottom ridge
+        ring = [bm.verts.new((base.x - w / 2, y, base.z)), bm.verts.new((base.x, y, base.z + th / 2)),
+                bm.verts.new((base.x + w / 2, y, base.z)), bm.verts.new((base.x, y, base.z - th / 2))]
+        rings.append(ring)
+    for a, b in zip(rings, rings[1:]):
+        for j in range(4):
+            bm.faces.new((a[j], a[(j + 1) % 4], b[(j + 1) % 4], b[j]))
+    bm.faces.new(list(reversed(rings[0])))
+    tipv = bm.verts.new((base.x, base.y - length * 1.0 - 0.002, base.z))
+    for j in range(4):
+        bm.faces.new((rings[-1][j], rings[-1][(j + 1) % 4], tipv))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _finish(bm, name, material, smooth=False)

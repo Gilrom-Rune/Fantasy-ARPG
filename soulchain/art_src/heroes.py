@@ -894,24 +894,23 @@ def build_chainwarden():
         base = Vector((math.sin(a) * 0.1, -math.cos(a) * 0.1, 1.81))
         rigid.append((tube("Crown", base, base + Vector((0, 0, 0.07 + 0.03 * (k == 2))), 0.016, 0.002, iron, segs=6), "Head"))
 
-    # Jagged black greatsword with glowing runes down the blade
+    # Black greatsword: straight diamond-section blade with a dark fuller
+    # holding glowing runes, a straight crossguard, wrapped grip, heavy pommel
     g = grip_point(P, "R")
-    rigid.append((tube("Grip", g + Vector((0, 0.1, 0)), g + Vector((0, -0.12, 0)), 0.018, 0.018, leather, segs=8), "Hand.R"))
-    rigid.append((sphere("Pommel", g + Vector((0, 0.115, 0)), 0.03, rust, segs=6, rings=4), "Hand.R"))
-    rigid.append((box("Guard", g + Vector((0, -0.128, 0)), (0.28, 0.04, 0.04), black, bevel=0.012), "Hand.R"))
+    steel_dark = mat("BladeSteel", (0.36, 0.37, 0.4), rough=0.3, metal=0.9)
+    rigid.append((tube("Grip", g + Vector((0, 0.11, 0)), g + Vector((0, -0.11, 0)), 0.017, 0.017, leather, segs=8), "Hand.R"))
+    for k in range(5):  # leather wrap rings
+        rigid.append((torus("Wrap", g + Vector((0, 0.08 - 0.04 * k, 0)), 0.018, 0.004, rag_dark, rot=(90, 0, 0), segs=12, rings=4), "Hand.R"))
+    rigid.append((sphere("Pommel", g + Vector((0, 0.135, 0)), (0.032, 0.03, 0.032), iron, segs=8, rings=6), "Hand.R"))
+    rigid.append((box("Guard", g + Vector((0, -0.125, 0)), (0.3, 0.035, 0.035), black, bevel=0.01), "Hand.R"))
     for sx in (1, -1):
-        rigid.append((tube("GuardSpike", g + Vector((sx * 0.13, -0.128, 0)), g + Vector((sx * 0.17, -0.2, 0)), 0.02, 0.002, black, segs=6), "Hand.R"))
-    blade = box("Blade", g + Vector((0, -0.65, 0)), (0.09, 1.0, 0.018), black, bevel=0.005)
-    # Notch the edges so the blade looks jagged and battle-worn
-    for v in blade.data.vertices:
-        if abs(v.co.x) > 0.03:
-            k = int((v.co.y - g.y) * 18)
-            v.co.x *= 0.82 if k % 3 == 0 else 1.0
-    rigid.append((blade, "Hand.R"))
+        rigid.append((sphere("GuardEnd", g + Vector((sx * 0.155, -0.125, 0)), 0.024, iron, segs=8, rings=6), "Hand.R"))
+    rigid.append((box("Ricasso", g + Vector((0, -0.17, 0)), (0.07, 0.06, 0.03), black, bevel=0.006), "Hand.R"))
+    rigid.append((kit.blade("Blade", g + Vector((0, -0.19, 0)), 1.05, 0.105, 0.024, steel_dark, tip=0.14), "Hand.R"))
+    rigid.append((box("Fuller", g + Vector((0, -0.55, 0)), (0.02, 0.62, 0.026), mat("Void", (0.01, 0.01, 0.015)), bevel=0.0), "Hand.R"))
     for k in range(6):
-        c = g + Vector((0, -0.25 - 0.13 * k, 0))
-        rigid.append((box("Rune", c, (0.016, 0.06, 0.022), soul, bevel=0.0, rot=(0, 0, 25 if k % 2 else -25)), "Hand.R"))
-    rigid.append((tube("Tip", g + Vector((0, -1.15, 0)), g + Vector((0, -1.27, 0)), 0.045, 0.002, black, segs=4, squash=(1, 0.2)), "Hand.R"))
+        c = g + Vector((0, -0.29 - 0.1 * k, 0))
+        rigid.append((box("Rune", c, (0.012, 0.045, 0.027), soul, bevel=0.0, rot=(0, 0, 20 if k % 2 else -20)), "Hand.R"))
 
     _bind(arm, segs, soft, rigid)
     build_warrior_animations(arm)
