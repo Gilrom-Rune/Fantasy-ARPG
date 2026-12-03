@@ -5,7 +5,9 @@
 2. Every cloak, cape, coat panel, skirt, hanging cloth, hair lock and hanging chain gets its own bone chain (`kit.cloak_chains` / `kit.chain_bones`, named `Cloth_<Chain>_<i>`) and is skinned ONLY to that chain. `HeroRig.setup(hero)` (scripts/hero_rig.gd) gives them spring physics + body collisions in Godot; tune feel in `HeroRig.STYLES`.
 3. Weapons must sit in a closed fist: build them along -Y through `grip_point(P, side)` (handle radius ~0.017). Verify with `tools/hand_check.gd` for Idle + every attack.
 4. Verify flow with `tools/motion_test.gd` (runs a circle, stops, attacks; compare with `--no-physics`). Watch for: cloth flying flat (raise gravity/stiffness), clipping, hair/meshes in the wrong place.
-5. Beware reusing variable names in builder functions (a reused `c` once moved the hair to the hand).
+5. HAIR is made of strands: `kit.hair_strands()` grows ~1000 thin tapered ribbons in clumps (combed along `flow`, hugging the head shell, then falling with gravity), with a `hairline()` test, `keep_clear()` to keep the face free, several shades, and a dark under-layer cut to the same hairline. Skin strands to hair chains, then `kit.pin_above(mesh, "Head", ...)` so hair is fixed on the scalp and only the hanging lengths swing. Check with `tools/hand_check.gd -- --bone=Head --dist=0.75` and motion_test.
+6. Mesh objects must never share a name with a bone (Godot renames the bone, e.g. Head -> Head_2); `_export` renames such meshes automatically.
+7. Beware reusing variable names in builder functions (a reused `c` once moved the hair to the hand).
 
 - This folder is a fresh Godot 4.7 project. The old prototype in the parent folder is kept as-is; don't change it unless asked.
 - The owner is new to programming: Claude writes the code; keep it readable and explain changes in plain language.

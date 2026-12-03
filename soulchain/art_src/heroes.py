@@ -642,6 +642,12 @@ def _bind(arm, segs, soft, rigid):
 
 
 def _export(arm, name):
+    # A mesh with the same name as a bone makes Godot rename the BONE
+    # (e.g. "Head" -> "Head_2"), which breaks physics and tools. Rename meshes.
+    bone_names = {b.name for b in arm.data.bones}
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and o.name in bone_names:
+            o.name = o.name + "_mesh"
     os.makedirs(OUT, exist_ok=True)
     path = os.path.abspath(os.path.join(OUT, name + ".glb"))
     kit.export_glb(path)
@@ -796,15 +802,17 @@ def build_chainwarden():
     coat_l = kit.cloak_chains("CoatFL", COAT_F[1], columns=1, links=3, parent="UpperLeg.L", front=True)
     coat_r = kit.cloak_chains("CoatFR", COAT_F[-1], columns=1, links=3, parent="UpperLeg.R", front=True)
     coat_b = kit.cloak_chains("CoatB", COAT_B, columns=2, links=3, parent="Hips")
-    hair_l = kit.chain_bones("HairL", [c + Vector((0.08, 0.01, 0.02)), c + Vector((0.1, 0.03, -0.08)), c + Vector((0.115, 0.045, -0.19))], "Head")
-    hair_r = kit.chain_bones("HairR", [c + Vector((-0.08, 0.01, 0.02)), c + Vector((-0.1, 0.03, -0.08)), c + Vector((-0.115, 0.045, -0.19))], "Head")
-    hair_b = []
-    for k, x in enumerate((-0.035, 0.035)):
-        hair_b += kit.chain_bones("HairB%d" % k, [c + Vector((x, 0.075, 0.03)), c + Vector((x * 1.2, 0.1, -0.08)), c + Vector((x * 1.3, 0.11, -0.19))], "Head")
+    # Six hair chains around the sides and back of the head (front = -Y)
+    hair_chains = []
+    for k, ang in enumerate((72, 112, 152, 208, 248, 288)):
+        dx, dy = math.sin(math.radians(ang)), -math.cos(math.radians(ang))
+        pts = [c + Vector((dx * 0.1, dy * 0.11, 0.02)), c + Vector((dx * 0.115, dy * 0.13, -0.09)),
+               c + Vector((dx * 0.125, dy * 0.15, -0.2))]
+        hair_chains += kit.chain_bones("Hair%d" % k, pts, "Head")
     w = P["wrist.L"]
     hang = [w + Vector((0.02, -0.01, 0)), w + Vector((0.04, 0.02, -0.1)), w + Vector((0.03, 0.04, -0.2))]
     soul_bones = kit.chain_bones("SoulChain", hang, "LowerArm.L")
-    arm, segs = kit.build_armature(P, extra=cloak_bones + coat_l + coat_r + coat_b + hair_l + hair_r + hair_b + soul_bones)
+    arm, segs = kit.build_armature(P, extra=cloak_bones + coat_l + coat_r + coat_b + hair_chains + soul_bones)
     names = kit.bone_names
 
     cloak_m = mat("TravelCloak", (0.17, 0.17, 0.15), rough=0.95)
@@ -816,6 +824,9 @@ def build_chainwarden():
     iron = mat("WornIron", (0.42, 0.42, 0.43), rough=0.45, metal=0.85)
     steel = mat("BladeSteel", (0.6, 0.62, 0.65), rough=0.3, metal=0.9)
     hair = mat("Hair", (0.14, 0.1, 0.075), rough=0.85)
+    hair_dark = mat("HairDark", (0.07, 0.05, 0.04), rough=0.9)
+    hair_shades = [mat("HairA", (0.17, 0.12, 0.085), rough=0.72), mat("HairB", (0.13, 0.095, 0.07), rough=0.75),
+                   mat("HairC", (0.22, 0.16, 0.11), rough=0.7), mat("HairD", (0.1, 0.075, 0.055), rough=0.78)]
     beard_m = mat("Stubble", (0.2, 0.15, 0.11), rough=0.9)
     skin_m = mat("Skin", (0.78, 0.6, 0.48), rough=0.6)
     eye = mat("Eye", (0.08, 0.1, 0.12), rough=0.3)
@@ -872,24 +883,35 @@ def build_chainwarden():
     for piece in make_head(P, skin_m, eye, hair, jaw=1.15):
         rigid.append((piece, "Head"))
     c = head_c
-    # Hair: a cap of hair, then loose locks swept back from the forehead and
-    # falling past the ears to the shoulders (the long locks follow hair chains)
-    rigid.append((sphere("HairTop", c + Vector((0, 0.018, 0.035)), (0.094, 0.104, 0.098), hair, segs=24, rings=16), "Head"))
-    for k in range(7):
-        x = -0.06 + 0.02 * k
-        a = c + Vector((x, -0.085, 0.07 - abs(x) * 0.4))
-        b = c + Vector((x * 1.3, 0.04, 0.1))
-        rigid.append((tube("SweptLock", a, b, 0.016, 0.022, hair, segs=8, squash=(1.0, 0.6)), "Head"))
-    for sx in (1, -1):
-        for k in range(4):
-            a = c + Vector((sx * (0.07 + 0.008 * k), -0.02 + 0.03 * k, 0.04))
-            b = a + Vector((sx * (0.035 + 0.01 * k), 0.03, -0.2 + 0.015 * k))
-            lock = tube("HairLock", a, b, 0.022, 0.006, hair, segs=8, squash=(0.6, 1.0))
-            kit.skin(lock, arm, segs, only=names(hair_l if sx > 0 else hair_r), sharp=3.0)
-    for k in range(5):
-        a = c + Vector((-0.05 + 0.025 * k, 0.075, 0.03))
-        lock = tube("HairBack", a, a + Vector((0.01 * (k - 2), 0.035, -0.22)), 0.026, 0.008, hair, segs=8, squash=(1.0, 0.6))
-        kit.skin(lock, arm, segs, only=names(hair_b), sharp=3.0)
+    # Hair: a dark under-layer on the scalp, then ~450 fine strands grown in
+    # locks - swept back from the hairline, lying along the head, falling past
+    # the ears to the shoulders. Several shades are mixed for a natural look.
+    def hairline(p, margin=0.0):
+        """Where hair grows: not on the forehead, not on the temples beside
+        the eyes, and on the sides only from behind the ears down."""
+        rel = p - c
+        if rel.y < -0.035 + margin and rel.z < 0.05 + margin:   # forehead and face
+            return False
+        if rel.y < 0.025 + margin and rel.z < 0.03 + margin:    # temples, beside the eyes
+            return False
+        return rel.z > -0.07                                    # down to the nape
+    hb = sphere("HairBase", c + Vector((0, 0.006, 0.0)), (0.094, 0.106, 0.124), hair_dark, segs=32, rings=24)
+    kit._delete_verts(hb, lambda co: not hairline(co, margin=0.012))  # just inside the hairline
+    rigid.append((hb, "Head"))
+
+    strands = kit.hair_strands(
+        "Hair", hair_shades, c, (0.09, 0.102, 0.12),
+        obstacles=[((0, 0.12, 1.5), (0.14, 0.09, 0.1)),        # hood resting on the back
+                   ((0, 0.02, 1.44), (0.16, 0.14, 0.05))],      # top of the shoulders / cowl
+        clumps=190, per_clump=6, length=(0.31, 0.39), hairline=hairline, seed=31,
+        width=(0.0085, 0.0018), wave=0.003, gravity=0.9,
+        # nothing in front of the face: eyes, cheeks, nose, mouth
+        keep_clear=lambda q: (q - c).y < -0.045 and (q - c).z < 0.045)
+    for strand_mesh in strands:
+        kit.skin(strand_mesh, arm, segs, only=names(hair_chains), sharp=3.0)
+        # On the scalp hair is fixed to the head; only the hanging lengths swing.
+        kit.pin_above(strand_mesh, "Head", z_full=c.z - 0.01, z_free=c.z - 0.11)
+
     # Short rugged beard: follows the jaw and chin, leaves the cheeks and mouth clear
     beard = sphere("Beard", c + Vector((0, -0.03, -0.064)), (0.073, 0.073, 0.058), beard_m, segs=32, rings=22)
     kit._delete_verts(beard, lambda co: co.z > c.z - 0.03)

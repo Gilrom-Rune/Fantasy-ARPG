@@ -919,3 +919,166 @@ def cloak_chains(chain, params, columns=4, links=4, parent="Chest", front=False)
 
 def bone_names(bones):
     return [b[0] for b in bones]
+
+
+# ---------------------------------------------------------------------------
+# Real-looking hair: many thin tapered strands ("hair cards")
+# ---------------------------------------------------------------------------
+
+def _ellipsoid_q(p, c, r):
+    d = p - c
+    return (d.x / r[0]) ** 2 + (d.y / r[1]) ** 2 + (d.z / r[2]) ** 2
+
+
+def _push_out(p, obstacles):
+    """Moves a point that is inside any (centre, radii) ellipsoid onto its surface."""
+    for (c, r) in obstacles:
+        q = _ellipsoid_q(p, c, r)
+        if q < 1.0:
+            p = c + (p - c) / math.sqrt(max(q, 1e-6))
+    return p
+
+
+def hair_strands(name, materials, head_c, head_r, obstacles, *, clumps=90, per_clump=5, length=(0.26, 0.34),
+                 flow=(0.0, 1.0, -0.35), hairline=None, seed=7, width=(0.013, 0.003), segments=11, wave=0.004,
+                 gravity=0.55, keep_clear=None):
+    """Grows hair over a scalp ellipsoid (head_c, head_r).
+    materials: a few hair colours, mixed randomly between strands.
+    obstacles: [(centre, radii)] ellipsoids the hair must stay outside of
+               (the head itself is added automatically).
+    flow: the direction hair is combed (here: back and a little down).
+    hairline(point) -> True where hair may grow.
+    keep_clear(point) -> True where hair must never be (e.g. over the face);
+               any strand passing there is left out.
+    Returns one mesh object per material (join them or skin them)."""
+    import random
+    rnd = random.Random(seed)
+    c = Vector(head_c)
+    scalp_r = Vector(head_r)
+    obs = [(c, scalp_r * 1.06)] + [(Vector(o[0]), Vector(o[1])) for o in obstacles]
+    flow = Vector(flow).normalized()
+    meshes = {m.name: bmesh.new() for m in materials}
+
+    def scalp_point():
+        while True:
+            d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
+            p = c + Vector((d.x * scalp_r.x, d.y * scalp_r.y, d.z * scalp_r.z)) * 1.04
+            if hairline is None or hairline(p):
+                return p
+
+    def grow(start, total, shell):
+        """Path of one strand. While it is on the head it is combed along
+        `flow` and HUGS the head (at height `shell`, so hair has volume);
+        once it passes below the head it falls with gravity, staying off
+        the body (obstacles)."""
+        pts = [start]
+        p = start
+        step = total / segments
+        down = Vector((0, 0, -1))
+        for i in range(segments):
+            n = (p - c).normalized()
+            on_head = (p - c).z > -0.03
+            if on_head:
+                d = (flow - n * flow.dot(n))
+                d = (d + down * 0.25).normalized()
+                q = p + d * step
+                # project back onto the hair shell around the head
+                qq = _ellipsoid_q(q, c, scalp_r * shell)
+                q = c + (q - c) / math.sqrt(max(qq, 1e-6))
+            else:
+                d = (pts[-1] - pts[-2]).normalized() if len(pts) > 1 else down
+                d = (d * 0.35 + down * gravity * 1.5).normalized()
+                q = _push_out(p + d * step, obs)
+            pts.append(q)
+            p = q
+        return pts
+
+    for _ in range(clumps):
+        root = scalp_point()
+        n0 = (root - c).normalized()
+        frontness = max(0.0, -(root - c).normalized().y)
+        total = rnd.uniform(*length) + 0.1 * frontness
+        shell = rnd.uniform(1.05, 1.16)
+        root = c + (root - c) / math.sqrt(_ellipsoid_q(root, c, scalp_r * 1.04))
+        guide = grow(root, total, shell)
+        # The strands of a lock start spread out and gather toward the tip.
+        side = n0.cross(Vector((0, 0, 1)))
+        if side.length < 1e-3:
+            side = Vector((1, 0, 0))
+        side.normalize()
+        up = n0.cross(side).normalized()
+        for s in range(per_clump):
+            off = (side * rnd.uniform(-1, 1) + up * rnd.uniform(-1, 1)) * 0.012
+            phase = rnd.uniform(0, 6.28)
+            freq = rnd.uniform(1.5, 3.0)
+            ln = rnd.uniform(0.85, 1.05)
+            mat_name = rnd.choice(materials).name
+            bm = meshes[mat_name]
+            path = []
+            for k, g in enumerate(guide):
+                t = k / segments
+                q = g + off * (1.0 - 0.75 * t)
+                q += side * math.sin(phase + t * freq * 6.28) * wave * t
+                path.append(q)
+            # shorten some strands for a natural, uneven end
+            cut = max(3, int(len(path) * ln))
+            path = path[:cut]
+            if keep_clear and any(keep_clear(q) for q in path):
+                continue
+            _ribbon(bm, path, c, width)
+    out = []
+    for m in materials:
+        bm = meshes[m.name]
+        if len(bm.verts) == 0:
+            bm.free()
+            continue
+        obj = _finish(bm, name + "_" + m.name, m, smooth=True)
+        out.append(obj)
+    return out
+
+
+def _push_strand_out(path, obs):
+    return [_push_out(p, obs) for p in path]
+
+
+def _ribbon(bm, path, head_c, width):
+    """A flat strand along `path`, lying along the head's surface, tapering
+    from width[0] at the root to width[1] at the tip."""
+    n = len(path)
+    prev = None
+    for k, p in enumerate(path):
+        d = (path[min(k + 1, n - 1)] - path[max(k - 1, 0)]).normalized()
+        out = (p - head_c).normalized()
+        side = d.cross(out)
+        if side.length < 1e-4:
+            side = d.cross(Vector((0, 0, 1)))
+        side.normalize()
+        t = k / max(1, n - 1)
+        w = (width[0] + (width[1] - width[0]) * t) * 0.5
+        a = bm.verts.new(p + side * w)
+        b = bm.verts.new(p - side * w)
+        if prev:
+            bm.faces.new((prev[0], prev[1], b, a))
+        prev = (a, b)
+
+
+def pin_above(obj, bone, z_full, z_free):
+    """Hair/cloth near its roots stays fixed to `bone`; the physics bones only
+    take over gradually below. Above z_full: 100% `bone`. Below z_free: the
+    original (physics) weights. In between: a smooth blend."""
+    pin = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
+    mw = obj.matrix_world
+    for v in obj.data.vertices:
+        z = (mw @ v.co).z
+        if z <= z_free:
+            continue
+        k = min(1.0, (z - z_free) / max(z_full - z_free, 1e-6))
+        k = k * k * (3 - 2 * k)  # smoothstep
+        for g in v.groups:
+            if g.group != pin.index:
+                g.weight *= (1.0 - k)
+        cur = 0.0
+        for g in v.groups:
+            if g.group == pin.index:
+                cur = g.weight
+        pin.add([v.index], cur * (1.0 - k) + k, 'REPLACE')
