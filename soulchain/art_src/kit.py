@@ -941,7 +941,7 @@ def _push_out(p, obstacles):
 
 def hair_strands(name, materials, head_c, head_r, obstacles, *, clumps=90, per_clump=5, length=(0.26, 0.34),
                  flow=(0.0, 1.0, -0.35), hairline=None, seed=7, width=(0.013, 0.003), segments=11, wave=0.004,
-                 gravity=0.55, keep_clear=None):
+                 gravity=0.55, keep_clear=None, shell=(1.05, 1.16), hug=False):
     """Grows hair over a scalp ellipsoid (head_c, head_r).
     materials: a few hair colours, mixed randomly between strands.
     obstacles: [(centre, radii)] ellipsoids the hair must stay outside of
@@ -977,7 +977,7 @@ def hair_strands(name, materials, head_c, head_r, obstacles, *, clumps=90, per_c
         down = Vector((0, 0, -1))
         for i in range(segments):
             n = (p - c).normalized()
-            on_head = (p - c).z > -0.03
+            on_head = hug or (p - c).z > -0.03
             if on_head:
                 d = (flow - n * flow.dot(n))
                 d = (d + down * 0.25).normalized()
@@ -998,9 +998,9 @@ def hair_strands(name, materials, head_c, head_r, obstacles, *, clumps=90, per_c
         n0 = (root - c).normalized()
         frontness = max(0.0, -(root - c).normalized().y)
         total = rnd.uniform(*length) + 0.1 * frontness
-        shell = rnd.uniform(1.05, 1.16)
+        shell_k = rnd.uniform(*shell)
         root = c + (root - c) / math.sqrt(_ellipsoid_q(root, c, scalp_r * 1.04))
-        guide = grow(root, total, shell)
+        guide = grow(root, total, shell_k)
         # The strands of a lock start spread out and gather toward the tip.
         side = n0.cross(Vector((0, 0, 1)))
         if side.length < 1e-3:

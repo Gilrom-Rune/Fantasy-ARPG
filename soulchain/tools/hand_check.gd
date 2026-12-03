@@ -12,6 +12,7 @@ func _initialize() -> void:
 	var at := 0.5
 	var dist := 0.42
 	var lift := 0.0
+	var views := [Vector3(0.3, 0.2, 1), Vector3(1, 0.3, 0), Vector3(-0.2, 0.25, -1)]
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hero="): hero = a.get_slice("=", 1)
 		elif a.begins_with("--bone="): bone = a.get_slice("=", 1)
@@ -20,6 +21,7 @@ func _initialize() -> void:
 		elif a.begins_with("--at="): at = float(a.get_slice("=", 1))
 		elif a.begins_with("--dist="): dist = float(a.get_slice("=", 1))
 		elif a.begins_with("--lift="): lift = float(a.get_slice("=", 1))
+		elif a == "--face": views = [Vector3(0, 0.05, 1), Vector3(0.6, 0.1, 0.8), Vector3(1, 0.05, 0.05)]
 	var root := Node3D.new()
 	get_root().add_child(root)
 	var env := Environment.new()
@@ -50,7 +52,7 @@ func _initialize() -> void:
 		await process_frame
 		var hand: Vector3 = (skel.global_transform * skel.get_bone_global_pose(skel.find_bone(bone))).origin + Vector3(0, lift, 0)
 		var i := 0
-		for dir in [Vector3(0.3, 0.2, 1), Vector3(1, 0.3, 0), Vector3(-0.2, 0.25, -1)]:
+		for dir in views:
 			var eye: Vector3 = hand + dir.normalized() * dist
 			var up := Vector3.UP if absf(dir.normalized().y) < 0.95 else Vector3.FORWARD
 			cam.transform = Transform3D(Basis.looking_at(hand - eye, up), eye)

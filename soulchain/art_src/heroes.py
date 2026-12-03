@@ -108,37 +108,119 @@ def body_muscles(P, w=1.0, m=1.0):
     return out
 
 
-def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0):
-    """Head with a defined brow, cheekbones, eye sockets and a squarer jaw.
-    Returns the pieces (all follow the Head bone). jaw > 1 = heavier jaw."""
-    c = Vector((0, -0.01, 1.655))
+HEAD_C = Vector((0, -0.01, 1.655))  # centre of the head (all face positions are relative to it)
+
+
+def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4)):
+    """One sculpted head: skull, jaw and chin, nose (bridge, tip, nostril
+    wings), lips and mouth line, brow ridge, eye sockets, cheekbones, ears;
+    real eyes (white, iris, pupil, eyelids) and strand eyebrows.
+    Returns the pieces (all follow the Head bone). jaw > 1 = heavier jaw.
+    eye_mat is kept for older callers; iris sets the eye colour."""
+    c = HEAD_C
     B = kit.Bump
-    head = sphere("Head", c, (0.088, 0.1, 0.118), skin_mat, segs=36, rings=28)
+    V = Vector
+    head = sphere("Skull", c, (0.086, 0.1, 0.118), skin_mat, segs=72, rings=56)
+    # Shape the skull: lower face narrows toward the chin, the back is fuller,
+    # the chin comes a little forward.
+    for v in head.data.vertices:
+        rel = v.co - c
+        if rel.z < 0.0:
+            k = min(1.0, -rel.z / 0.118)
+            v.co.x = c.x + rel.x * (1.0 - 0.3 * k ** 1.6)
+            if rel.y < 0:
+                v.co.y += -0.012 * k ** 2
+        if rel.y > 0.0:
+            v.co.y = c.y + rel.y * 1.05
+    Lx = 1.0  # mirrored automatically by Bump
     kit.sculpt(head, [
-        B(c + Vector((0.034, -0.088, 0.03)), (0.034, 0.02, 0.012), 0.009),    # brow ridge
-        B(c + Vector((0.034, -0.094, 0.011)), (0.022, 0.02, 0.014), -0.009),  # eye sockets
-        B(c + Vector((0.055, -0.07, -0.012)), (0.024, 0.024, 0.014), 0.009),  # cheekbones
-        B(c + Vector((0.083, -0.03, 0.03)), (0.02, 0.03, 0.03), -0.007),      # temples
-        B(c + Vector((0.07, 0.0, -0.035)), (0.03, 0.04, 0.03), -0.004),       # flatter sides
+        # Brow and forehead
+        B(c + V((0.031, -0.096, 0.034)), (0.03, 0.014, 0.01), 0.009),          # brow ridge
+        B(c + V((0, -0.1, 0.028)), (0.012, 0.012, 0.012), 0.004, False),        # between the brows
+        B(c + V((0.08, -0.04, 0.035)), (0.02, 0.03, 0.03), -0.006),             # temples
+        # Eyes
+        B(c + V((0.032, -0.092, 0.012)), (0.019, 0.016, 0.013), -0.013),        # eye sockets
+        B(c + V((0.034, -0.092, -0.008)), (0.018, 0.012, 0.006), 0.003),        # lower lid / under-eye
+        # Cheeks
+        B(c + V((0.054, -0.074, -0.004)), (0.022, 0.02, 0.012), 0.009),         # cheekbones
+        B(c + V((0.05, -0.07, -0.042)), (0.018, 0.02, 0.016), -0.007),          # hollow cheeks
+        B(c + V((0.024, -0.1, -0.05)), (0.006, 0.01, 0.014), -0.003),           # nose-to-mouth lines
+        # Mouth
+        B(c + V((0, -0.106, -0.049)), (0.006, 0.01, 0.006), -0.003, False),     # groove under the nose
+        B(c + V((0, -0.104, -0.057)), (0.019, 0.01, 0.005), 0.005, False),      # upper lip
+        B(c + V((0, -0.103, -0.0625)), (0.022, 0.01, 0.0022), -0.005, False),   # mouth line
+        B(c + V((0, -0.1, -0.068)), (0.016, 0.01, 0.006), 0.006, False),        # lower lip
+        B(c + V((0.022, -0.094, -0.064)), (0.005, 0.008, 0.006), -0.003),       # mouth corners (turned down)
+        B(c + V((0, -0.098, -0.079)), (0.014, 0.01, 0.004), -0.003, False),     # groove under the lip
+        # Chin and jaw
+        B(c + V((0, -0.094, -0.094)), (0.02, 0.016, 0.016), 0.012 * jaw, False),  # chin
+        B(c + V((0.06, -0.02, -0.078)), (0.02, 0.03, 0.02), 0.01 * jaw),           # jaw angles
+        B(c + V((0.07, 0.0, -0.01)), (0.025, 0.04, 0.03), -0.004),                 # flatter sides
     ])
-    jaw_obj = sphere("Jaw", c + Vector((0, -0.028, -0.06)), (0.07, 0.07, 0.054), skin_mat, segs=28, rings=20)
-    jc = c + Vector((0, -0.028, -0.06))
-    kit.sculpt(jaw_obj, [
-        B(jc + Vector((0.055, 0.01, -0.02)), (0.025, 0.03, 0.02), 0.012 * jaw),  # jaw angles
-        B(jc + Vector((0, -0.062, -0.028)), (0.026, 0.02, 0.02), 0.012 * jaw, False),  # chin
-        B(jc + Vector((0.035, -0.05, 0.01)), (0.02, 0.02, 0.02), -0.006),  # under the cheekbones
-    ])
-    parts = [
-        head, jaw_obj,
-        sphere("Nose", c + Vector((0, -0.103, -0.008)), (0.013, 0.024, 0.026), skin_mat, segs=12, rings=8),
-    ]
+    # Nose: a smooth shape grown along its bridge, with nostril wings
+    nose_pts = [c + V((0, -0.094, 0.02)), c + V((0, -0.101, 0.004)), c + V((0, -0.107, -0.013)),
+                c + V((0, -0.113, -0.027)), c + V((0, -0.105, -0.036)),
+                c + V((0.012, -0.097, -0.031)), c + V((-0.012, -0.097, -0.031))]
+    nose = kit.skin_body("Nose", [tuple(q) for q in nose_pts], [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (4, 6)],
+                         [(0.005, 0.0045), (0.0058, 0.0055), (0.0072, 0.007), (0.0095, 0.009), (0.0075, 0.0065),
+                          (0.0068, 0.0062), (0.0068, 0.0062)], skin_mat, subdiv=2)
+    kit.sculpt(nose, [B(c + V((0.006, -0.107, -0.039)), (0.0035, 0.005, 0.003), -0.0025)])  # nostrils
+    parts = [head, nose]
+    # Lips: a slightly darker, ruddier upper and lower lip
+    lip_m = mat("Lips", (0.62, 0.38, 0.33), rough=0.55)
+    parts.append(tube("UpperLip", c + V((-0.019, -0.099, -0.058)), c + V((0.019, -0.099, -0.058)), 0.0042, 0.0042, lip_m, segs=10, squash=(0.8, 1.0)))
+    parts.append(tube("LowerLip", c + V((-0.016, -0.097, -0.0665)), c + V((0.016, -0.097, -0.0665)), 0.005, 0.005, lip_m, segs=10, squash=(0.8, 1.0)))
+    sclera = mat("EyeWhite", (0.74, 0.71, 0.67), rough=0.3)
+    iris_m = mat("Iris", iris, rough=0.2)
+    pupil = mat("Pupil", (0.02, 0.02, 0.02), rough=0.1)
     for sx in (1, -1):
-        parts.append(sphere("Ear", c + Vector((sx * 0.09, 0.005, -0.005)), (0.013, 0.022, 0.03), skin_mat, segs=10, rings=6))
-        parts.append(sphere("Eye", c + Vector((sx * 0.034, -0.086, 0.012)), (0.014, 0.01, 0.011), eye_mat, segs=10, rings=6))
+        e = c + V((sx * 0.031, -0.077, 0.012))  # eyeball centre, set into the socket
+        parts.append(sphere("Eyeball", e, 0.0102, sclera, segs=16, rings=12))
+        parts.append(sphere("Iris", e + V((0, -0.0091, 0)), (0.0049, 0.0019, 0.0049), iris_m, segs=14, rings=8))
+        parts.append(sphere("Pupil", e + V((0, -0.0106, 0)), (0.0022, 0.001, 0.0022), pupil, segs=10, rings=6))
+        # Eyelids: skin caps over the top and bottom of the eyeball (narrowed, steady gaze)
+        lid = sphere("UpperLid", e, 0.0112, skin_mat, segs=18, rings=12)
+        kit._delete_verts(lid, lambda co, e=e: co.z < e.z + 0.0022 or co.y > e.y + 0.004)
+        parts.append(lid)
+        low = sphere("LowerLid", e, 0.011, skin_mat, segs=18, rings=12)
+        kit._delete_verts(low, lambda co, e=e: co.z > e.z - 0.0058 or co.y > e.y + 0.004)
+        parts.append(low)
+        # Ear: flattened shell with a hollow inside
+        ear = sphere("Ear", c + V((sx * 0.083, 0.018, -0.01)), (0.008, 0.019, 0.026), skin_mat, segs=16, rings=12, rot=(0, 0, sx * -12))
+        kit.sculpt(ear, [B(c + V((sx * 0.092, 0.016, -0.008)), (0.005, 0.011, 0.015), -0.004, False)])
+        parts.append(ear)
+        # Eyebrows: short tapered strands following the brow ridge
         if brow_mat:
-            parts.append(kit.box("Brow", c + Vector((sx * 0.036, -0.095, 0.036)), (0.036, 0.012, 0.009), brow_mat,
-                                 bevel=0.003, rot=(0, sx * -10, 0)))
+            for k in range(14):
+                t = k / 13
+                a = c + V((sx * (0.013 + 0.036 * t), -0.106 + 0.013 * t * t, 0.033 + 0.006 * math.sin(t * 3.0) + 0.0015 * (k % 2)))
+                b = a + V((sx * 0.008, 0.0025, 0.0025 - 0.004 * t))
+                parts.append(tube("BrowHair", a, b, 0.0019, 0.0006, brow_mat, segs=5, squash=(1.0, 0.6)))
     return parts
+
+
+def make_beard(name, materials, base_mat, length=(0.02, 0.035), seed=5):
+    """A short beard of real strands over a stubble shadow, following the jaw
+    and chin and leaving the lips and cheeks clear. Returns the pieces."""
+    c = HEAD_C
+
+    def beard_area(p):
+        rel = p - c
+        if rel.z > -0.035 or rel.y > 0.035:       # below the cheeks, in front of the ears
+            return False
+        if abs(rel.x) < 0.03 and rel.y < -0.08 and -0.075 < rel.z < -0.045:  # lips
+            return False
+        return True
+    jaw_c = c + Vector((0, -0.012, -0.04))
+    jaw_r = (0.066, 0.096, 0.07)
+    shadow = sphere(name + "Shadow", jaw_c, (jaw_r[0] * 1.02, jaw_r[1] * 1.02, jaw_r[2] * 1.03), base_mat, segs=40, rings=30)
+    kit._delete_verts(shadow, lambda co: not beard_area(co))
+    pieces = [shadow]
+    pieces += kit.hair_strands(name, materials, jaw_c, jaw_r, obstacles=[], clumps=320, per_clump=5, length=length,
+                               flow=(0, -0.35, -1.0), hairline=beard_area, seed=seed, width=(0.0035, 0.001),
+                               segments=5, wave=0.0006, gravity=0.3, shell=(1.02, 1.07), hug=True,
+                               keep_clear=lambda q: abs((q - c).x) < 0.026 and (q - c).y < -0.085 and -0.074 < (q - c).z < -0.046)
+    return pieces
 
 
 def make_hands(P, material):
@@ -912,14 +994,19 @@ def build_chainwarden():
         # On the scalp hair is fixed to the head; only the hanging lengths swing.
         kit.pin_above(strand_mesh, "Head", z_full=c.z - 0.01, z_free=c.z - 0.11)
 
-    # Short rugged beard: follows the jaw and chin, leaves the cheeks and mouth clear
-    beard = sphere("Beard", c + Vector((0, -0.03, -0.064)), (0.073, 0.073, 0.058), beard_m, segs=32, rings=22)
-    kit._delete_verts(beard, lambda co: co.z > c.z - 0.03)
-    kit._delete_verts(beard, lambda co: co.y < c.y - 0.075 and co.z > c.z - 0.075 and abs(co.x) < 0.03)
-    rigid.append((beard, "Head"))
+    # Short rugged beard and moustache made of strands
+    for piece in make_beard("Beard", hair_shades, beard_m, length=(0.014, 0.026)):
+        rigid.append((piece, "Head"))
+    # Moustache: fine strands from under the nose, draping down over the
+    # corners of the upper lip
     for sx in (1, -1):
-        rigid.append((tube("Moustache", c + Vector((sx * 0.006, -0.103, -0.035)), c + Vector((sx * 0.04, -0.092, -0.07)),
-                           0.0065, 0.004, beard_m, segs=8), "Head"))
+        for k in range(10):
+            a = c + Vector((sx * (0.003 + 0.0025 * k), -0.108 + 0.0009 * k, -0.049 - 0.0004 * k))
+            mid = a + Vector((sx * (0.006 + 0.0006 * k), -0.002, -0.006))
+            b = mid + Vector((sx * 0.003, 0.003, -0.008 - 0.0012 * k))
+            rigid.append((tube("MoustacheHair", a, mid, 0.0018, 0.0014, hair_shades[k % 4], segs=5), "Head"))
+            rigid.append((tube("MoustacheHair", mid, b, 0.0014, 0.0005, hair_shades[k % 4], segs=5), "Head"))
+
 
     # One soul chain wound round the left forearm, its broken end hanging free
     wrap = kit.spiral(P["elbow.L"].lerp(P["wrist.L"], 0.2), P["wrist.L"], 0.058, 2.0, phase=1.0)
