@@ -782,135 +782,126 @@ def build_warrior_animations(arm):
 
 
 def build_chainwarden():
-    """THE CHAINWARDEN - a knight in blackened, rust-eaten plate, bound in
-    ghostly soul chains. Closed great helm with glowing eyes; tattered cape;
-    jagged greatsword with glowing runes. Made for a dark, evil-ruled world:
-    dark materials everywhere, one bright accent (soul blue)."""
+    """THE CHAINWARDEN - a weathered wandering ranger in a dark world.
+    Long hooded travel cloak (hood down), shoulder-length hair and a rugged
+    beard, leather jerkin over a long split coat, bracers, tall boots and a
+    straight longsword. One glowing soul chain wrapped round his left forearm
+    is the only light on him."""
     kit.reset_scene()
-    P = kit.body_points(build=1.1)
+    P = kit.body_points(build=1.02)
     arm, segs = kit.build_armature(P)
 
-    black = mat("BlackSteel", (0.13, 0.13, 0.15), rough=0.55, metal=0.85)
-    iron = mat("WornIron", (0.3, 0.29, 0.29), rough=0.6, metal=0.8)
-    rust = mat("Rust", (0.42, 0.19, 0.08), rough=0.85, metal=0.3)
-    leather = mat("WornLeather", (0.17, 0.12, 0.09), rough=0.85)
-    rag = mat("Ash", (0.2, 0.19, 0.19), rough=0.95)
-    rag_dark = mat("AshDark", (0.11, 0.1, 0.1), rough=0.95)
+    cloak_m = mat("TravelCloak", (0.17, 0.17, 0.15), rough=0.95)
+    coat = mat("Coat", (0.19, 0.15, 0.12), rough=0.9)
+    leather = mat("Jerkin", (0.27, 0.18, 0.12), rough=0.8)
+    dark_leather = mat("DarkLeather", (0.13, 0.09, 0.07), rough=0.8)
+    trousers = mat("Trousers", (0.16, 0.15, 0.14), rough=0.95)
+    shirt = mat("Shirt", (0.2, 0.22, 0.18), rough=0.95)
+    iron = mat("WornIron", (0.42, 0.42, 0.43), rough=0.45, metal=0.85)
+    steel = mat("BladeSteel", (0.6, 0.62, 0.65), rough=0.3, metal=0.9)
+    hair = mat("Hair", (0.14, 0.1, 0.075), rough=0.85)
+    beard_m = mat("Stubble", (0.2, 0.15, 0.11), rough=0.9)
+    skin_m = mat("Skin", (0.78, 0.6, 0.48), rough=0.6)
+    eye = mat("Eye", (0.08, 0.1, 0.12), rough=0.3)
     soul = mat("SoulGlow", (0.15, 0.55, 1.0), rough=0.3, emit=1.6)
     soul_chain = mat("SoulChain", (0.12, 0.45, 0.9), rough=0.25, metal=0.4, emit=0.9)
-    mail = mat("DarkMail", (0.09, 0.09, 0.1), rough=0.6, metal=0.7)
 
     soft, rigid = [], []
-    body = make_body(P, mail, build=1.1, muscle=0.3)
+    body = make_body(P, shirt, build=1.02, muscle=0.6)
     soft.append(body)
-
-    # Breastplate shaped to the body, with a raised ridge
-    plate = kit.shell(body, "Breastplate", black, torso(1.04, 1.46), offset=0.03, thickness=0.014,
-                      bumps=[kit.Bump((0, -0.16, 1.27), (0.012, 0.06, 0.16), 0.012, False)])
-    soft.append(plate)
-    bpy.context.view_layer.update()
-    # A glowing crack across the breastplate (soul light leaking out)
-    crack = []
-    for (x, z) in [(-0.11, 1.38), (-0.07, 1.33), (-0.08, 1.29), (-0.03, 1.25), (-0.04, 1.2), (0.01, 1.16)]:
-        sp = kit.surface_point(plate, x, z)
-        if sp:
-            crack.append(sp)
-    for a, b in zip(crack, crack[1:]):
-        soft.append(tube("Crack", a, b, 0.006, 0.004, soul, segs=6))
-    rigid.append((torus("Gorget", (0, 0, 1.475), 0.088, 0.03, black, scale=(1.0, 0.95, 1.1)), "Chest"))
-    rigid.append((torus("Belt", (0, 0, 1.02), 0.16, 0.026, leather, scale=(1.0, 0.8, 1)), "Hips"))
-    rigid.append((box("Buckle", (0, -0.13, 1.02), (0.07, 0.02, 0.06), rust, bevel=0.01), "Hips"))
-    # Tattered loincloth front and back, and a long ragged cape
-    front = kit.cloak("Loin", rag_dark, top=1.0, length=0.5, top_w=0.1, bottom_w=0.13, y0=0.13, curve=0.015,
-                      folds=2, fold_depth=0.01, ragged=0.08, tilt=0.0, thickness=0.008, seed=11)
-    _flip_front(front)
-    soft.append(front)
-    soft.append(kit.cloak("LoinBack", rag_dark, top=1.0, length=0.45, top_w=0.1, bottom_w=0.13, y0=0.13, curve=0.015,
-                          folds=2, fold_depth=0.01, ragged=0.08, tilt=0.0, thickness=0.008, seed=12))
-    cape = kit.cloak("Cape", rag, top=1.46, length=1.1, top_w=0.17, bottom_w=0.34, y0=0.13, curve=0.07,
-                     folds=6, fold_depth=0.035, ragged=0.16, tilt=0.09, seed=5)
-    kit.skin(cape, arm, segs, only=["Chest", "Spine", "Hips"], sharp=2.0)
+    # Trousers and a fitted leather jerkin over the shirt
+    soft.append(kit.shell(body, "Trousers", trousers, lambda co: 0.2 < co.z < 1.02, offset=0.008, thickness=0.005))
+    soft.append(kit.shell(body, "Jerkin", leather, torso(0.98, 1.4), offset=0.022, thickness=0.01))
+    # Neat stitched collar along the jerkin's top edge
+    rigid.append((torus("JerkinCollar", (0, -0.005, 1.395), 0.13, 0.018, dark_leather, scale=(1.05, 0.88, 1.0), rot=(-8, 0, 0)), "Chest"))
+    # Lacing down the jerkin front
+    for k in range(5):
+        z = 1.36 - 0.07 * k
+        rigid.append((box("Lace", (0, -0.142 + 0.004 * k, z), (0.05, 0.008, 0.006), dark_leather, bevel=0.0, rot=(0, 25 if k % 2 else -25, 0)), "Chest"))
+    # Long coat skirts: two front panels split down the middle, and a back panel
+    for sx in (1, -1):
+        panel = kit.cloak("CoatFront", coat, top=1.04, length=0.56, top_w=0.075, bottom_w=0.1, y0=0.13, curve=0.03,
+                          folds=2, fold_depth=0.012, ragged=0.03, tilt=0.0, thickness=0.008, x_shift=sx * 0.085, seed=20 + sx)
+        _flip_front(panel)
+        kit.skin(panel, arm, segs, only=["Hips", "UpperLeg.L" if sx > 0 else "UpperLeg.R"], sharp=2.0)
+    back = kit.cloak("CoatBack", coat, top=1.04, length=0.56, top_w=0.16, bottom_w=0.2, y0=0.13, curve=0.03,
+                     folds=3, fold_depth=0.012, ragged=0.03, tilt=0.02, thickness=0.008, seed=23)
+    kit.skin(back, arm, segs, only=["Hips", "UpperLeg.L", "UpperLeg.R"], sharp=2.0)
+    # Belts: a wide one at the waist, with a knife and a pouch
+    rigid.append((torus("Belt", (0, 0, 1.03), 0.152, 0.024, dark_leather, scale=(1.0, 0.8, 1)), "Hips"))
+    rigid.append((box("Buckle", (0, -0.125, 1.03), (0.05, 0.018, 0.045), iron, bevel=0.006), "Hips"))
+    rigid.append((box("Pouch", (-0.12, -0.08, 0.97), (0.07, 0.05, 0.08), dark_leather, bevel=0.015), "Hips"))
+    rigid.append((box("KnifeSheath", (0.13, -0.05, 0.93), (0.03, 0.025, 0.17), dark_leather, bevel=0.008, rot=(0, -10, 0)), "Hips"))
+    rigid.append((tube("KnifeHilt", (0.135, -0.05, 1.01), (0.14, -0.05, 1.09), 0.012, 0.012, dark_leather, segs=8), "Hips"))
+    # Long travel cloak with a cowl and the hood pushed back
+    cloak = kit.cloak("Cloak", cloak_m, top=1.47, length=1.2, top_w=0.19, bottom_w=0.36, y0=0.13, curve=0.08,
+                      folds=7, fold_depth=0.035, ragged=0.1, tilt=0.1, seed=9)
+    kit.skin(cloak, arm, segs, only=["Chest", "Spine", "Hips"], sharp=2.0)
+    # Cowl: drapes over the shoulders instead of sticking out
+    cowl = lathe("Cowl", [(0.075, 0.05), (0.11, 0.0), (0.17, -0.04), (0.2, -0.09), (0.205, -0.12)], cloak_m, segs=28,
+                 center=(0, 0.015, 1.5), scale_xy=(1.0, 0.82))
+    kit._delete_verts(cowl, lambda co: co.y < -0.11 and co.z < 1.43)  # open at the front, like a draped scarf
+    rigid.append((cowl, "Chest"))
+    hood_back = sphere("HoodDown", (0, 0.12, 1.5), (0.13, 0.08, 0.09), cloak_m, segs=20, rings=12)
+    rigid.append((hood_back, "Chest"))
+    rigid.append((sphere("Clasp", (0.1, -0.1, 1.47), 0.02, iron, segs=10, rings=6), "Chest"))
 
     for s in ("L", "R"):
-        sx = 1 if s == "L" else -1
-        sh = P["shoulder." + s]
-        if s == "L":
-            # Oversized spiked pauldron on the left shoulder
-            for piece in kit.pauldron("Pauldron.L", sh, "L", black, trim=rust, plates=3, size=1.25):
-                rigid.append((piece, "UpperArm.L"))
-            for k, (dx, dz) in enumerate([(0.04, 0.09), (0.1, 0.07), (0.15, 0.03)]):
-                base = sh + Vector((dx, -0.01 + 0.03 * k, dz))
-                rigid.append((tube("Spike", base, base + Vector((0.03, 0.0, 0.11 - 0.02 * k)), 0.022, 0.002, iron, segs=8), "UpperArm.L"))
-        else:
-            for piece in kit.pauldron("Pauldron.R", sh, "R", black, trim=rust, plates=2, size=0.95):
-                rigid.append((piece, "UpperArm.R"))
-        rigid.append((tube("Rerebrace." + s, P["shoulder." + s].lerp(P["elbow." + s], 0.35), P["elbow." + s], 0.064, 0.056, black), "UpperArm." + s))
-        rigid.append((tube("Vambrace." + s, P["elbow." + s].lerp(P["wrist." + s], 0.1), P["wrist." + s], 0.058, 0.05, black), "LowerArm." + s))
-        rigid.append((sphere("Elbow." + s, P["elbow." + s], 0.052, iron), "LowerArm." + s))
-        rigid.append((tube("Cuisse." + s, P["hip." + s].lerp(P["knee." + s], 0.08), P["knee." + s] + Vector((0, -0.01, 0.06)), 0.1, 0.074, black), "UpperLeg." + s))
-        rigid.append((sphere("Knee." + s, P["knee." + s] + Vector((0, -0.035, 0)), (0.065, 0.052, 0.068), iron), "LowerLeg." + s))
-        rigid.append((tube("Greave." + s, P["knee." + s] + Vector((0, 0, -0.04)), P["ankle." + s] + Vector((0, 0, 0.04)), 0.07, 0.057, black), "LowerLeg." + s))
-        foot_c = P["ankle." + s].lerp(P["ball." + s], 0.55) + Vector((0, 0, -0.015))
-        rigid.append((box("Sabaton." + s, foot_c, (0.11, 0.21, 0.09), black, bevel=0.03), "Foot." + s))
-        rigid.append((box("Toe." + s, P["ball." + s].lerp(P["toe." + s], 0.5) + Vector((0, 0, -0.01)), (0.1, 0.1, 0.06), iron, bevel=0.025), "Toes." + s))
-        # Soul chains wound round each forearm
-        wrap = kit.spiral(P["elbow." + s].lerp(P["wrist." + s], 0.15), P["wrist." + s], 0.066, 2.2, phase=sx * 1.0)
-        rigid.append((kit.chain("ArmChain." + s, wrap, soul_chain, link=0.03, wire=0.0058), "LowerArm." + s))
-    for piece, bone in make_hands(P, black):
+        rigid.append((tube("Bracer." + s, P["elbow." + s].lerp(P["wrist." + s], 0.3), P["wrist." + s], 0.05, 0.044, dark_leather), "LowerArm." + s))
+        for k in range(2):
+            c = P["elbow." + s].lerp(P["wrist." + s], 0.45 + 0.3 * k)
+            rigid.append((torus("BracerStrap." + s, c, 0.05, 0.006, leather, rot=(0, 45 if s == "L" else -45, 0)), "LowerArm." + s))
+    _boots(P, rigid, dark_leather, cuff=leather, height=0.3)
+    for piece, bone in make_hands(P, skin_m):
         rigid.append((piece, bone))
 
-    # A broken chain hanging from the left wrist, ending in an open shackle
-    w = P["wrist.L"]
-    hang = [w + Vector((0.02, -0.01, 0)), w + Vector((0.05, 0.02, -0.12)), w + Vector((0.04, 0.05, -0.27)), w + Vector((0.01, 0.07, -0.38))]
-    rigid.append((kit.chain("HangingChain", hang, soul_chain, link=0.034), "LowerArm.L"))
-    shackle = torus("Shackle", hang[-1] + Vector((0, 0, -0.04)), 0.035, 0.009, iron, rot=(90, 0, 20))
-    kit._delete_verts(shackle, lambda co: co.x > hang[-1].x + 0.02 and co.z > hang[-1].z - 0.04)
-    rigid.append((shackle, "LowerArm.L"))
-    # Chains draped across the chest and back, shoulder to hip
-    across = [Vector((0.17, -0.12, 1.42)), Vector((0.06, -0.19, 1.3)), Vector((-0.08, -0.2, 1.17)), Vector((-0.16, -0.14, 1.05))]
-    rigid.append((kit.chain("ChestChain", across, soul_chain, link=0.034), "Chest"))
-
-    # Closed great helm: flat-topped, a glowing eye slit, a glowing crack, iron crown spikes
-    helm = tube("Helm", (0, 0.0, 1.53), (0, 0.0, 1.79), 0.122, 0.104, black, segs=20, squash=(1.0, 1.1))
-    # Pinch the front into a pointed "visor" edge so it isn't a plain bucket
-    for v in helm.data.vertices:
-        if v.co.y < -0.06:
-            v.co.y -= 0.025 * (1 - abs(v.co.x) / 0.12)
-    rigid.append((helm, "Head"))
-    rigid.append((sphere("HelmTop", (0, 0.0, 1.79), (0.104, 0.114, 0.035), black, segs=20, rings=8), "Head"))
-    rigid.append((torus("HelmRim", (0, 0.0, 1.545), 0.122, 0.012, iron, scale=(1, 1.1, 1)), "Head"))
-    rigid.append((box("EyeSlit", (0, -0.13, 1.68), (0.17, 0.02, 0.018), mat("Void", (0.01, 0.01, 0.015), rough=1.0), bevel=0.0), "Head"))
+    # Head: weathered face, shoulder-length hair, rugged short beard
+    for piece in make_head(P, skin_m, eye, hair, jaw=1.15):
+        rigid.append((piece, "Head"))
+    c = Vector((0, -0.01, 1.655))
+    # Hair: a cap of hair, then loose locks swept back from the forehead and
+    # falling past the ears to the shoulders
+    rigid.append((sphere("HairTop", c + Vector((0, 0.018, 0.035)), (0.094, 0.104, 0.098), hair, segs=24, rings=16), "Head"))
+    for k in range(7):
+        x = -0.06 + 0.02 * k
+        a = c + Vector((x, -0.085, 0.07 - abs(x) * 0.4))
+        b = c + Vector((x * 1.3, 0.04, 0.1))
+        rigid.append((tube("SweptLock", a, b, 0.016, 0.022, hair, segs=8, squash=(1.0, 0.6)), "Head"))
     for sx in (1, -1):
-        rigid.append((sphere("GlowEye", (sx * 0.038, -0.137, 1.68), (0.02, 0.008, 0.008), soul, segs=8, rings=4), "Head"))
         for k in range(4):
-            yy = -0.12 + 0.012 * k
-            rigid.append((box("BreathHole", (sx * 0.045, yy - 0.012, 1.6 - 0.025 * k), (0.008, 0.01, 0.008),
-                              mat("Void", (0.01, 0.01, 0.015)), bevel=0.0), "Head"))
-    crack_h = [Vector((0.09, -0.08, 1.78)), Vector((0.075, -0.095, 1.74)), Vector((0.09, -0.09, 1.71)), Vector((0.08, -0.1, 1.67))]
-    for a, b in zip(crack_h, crack_h[1:]):
-        rigid.append((tube("HelmCrack", a, b, 0.005, 0.004, soul, segs=6), "Head"))
+            a = c + Vector((sx * (0.07 + 0.008 * k), -0.02 + 0.03 * k, 0.04))
+            b = a + Vector((sx * (0.035 + 0.01 * k), 0.03, -0.2 + 0.015 * k))
+            rigid.append((tube("HairLock", a, b, 0.022, 0.006, hair, segs=8, squash=(0.6, 1.0)), "Head"))
     for k in range(5):
-        a = math.radians(-60 + 30 * k)
-        base = Vector((math.sin(a) * 0.1, -math.cos(a) * 0.1, 1.81))
-        rigid.append((tube("Crown", base, base + Vector((0, 0, 0.07 + 0.03 * (k == 2))), 0.016, 0.002, iron, segs=6), "Head"))
-
-    # Black greatsword: straight diamond-section blade with a dark fuller
-    # holding glowing runes, a straight crossguard, wrapped grip, heavy pommel
-    g = grip_point(P, "R")
-    steel_dark = mat("BladeSteel", (0.36, 0.37, 0.4), rough=0.3, metal=0.9)
-    rigid.append((tube("Grip", g + Vector((0, 0.11, 0)), g + Vector((0, -0.11, 0)), 0.017, 0.017, leather, segs=8), "Hand.R"))
-    for k in range(5):  # leather wrap rings
-        rigid.append((torus("Wrap", g + Vector((0, 0.08 - 0.04 * k, 0)), 0.018, 0.004, rag_dark, rot=(90, 0, 0), segs=12, rings=4), "Hand.R"))
-    rigid.append((sphere("Pommel", g + Vector((0, 0.135, 0)), (0.032, 0.03, 0.032), iron, segs=8, rings=6), "Hand.R"))
-    rigid.append((box("Guard", g + Vector((0, -0.125, 0)), (0.3, 0.035, 0.035), black, bevel=0.01), "Hand.R"))
+        a = c + Vector((-0.05 + 0.025 * k, 0.075, 0.03))
+        rigid.append((tube("HairBack", a, a + Vector((0.01 * (k - 2), 0.035, -0.22)), 0.026, 0.008, hair, segs=8, squash=(1.0, 0.6)), "Head"))
+    # Short rugged beard: follows the jaw and chin, leaves the cheeks and mouth clear
+    beard = sphere("Beard", c + Vector((0, -0.03, -0.064)), (0.073, 0.073, 0.058), beard_m, segs=32, rings=22)
+    kit._delete_verts(beard, lambda co: co.z > c.z - 0.03)
+    kit._delete_verts(beard, lambda co: co.y < c.y - 0.075 and co.z > c.z - 0.075 and abs(co.x) < 0.03)
+    rigid.append((beard, "Head"))
     for sx in (1, -1):
-        rigid.append((sphere("GuardEnd", g + Vector((sx * 0.155, -0.125, 0)), 0.024, iron, segs=8, rings=6), "Hand.R"))
-    rigid.append((box("Ricasso", g + Vector((0, -0.17, 0)), (0.07, 0.06, 0.03), black, bevel=0.006), "Hand.R"))
-    rigid.append((kit.blade("Blade", g + Vector((0, -0.19, 0)), 1.05, 0.105, 0.024, steel_dark, tip=0.14), "Hand.R"))
-    rigid.append((box("Fuller", g + Vector((0, -0.55, 0)), (0.02, 0.62, 0.026), mat("Void", (0.01, 0.01, 0.015)), bevel=0.0), "Hand.R"))
-    for k in range(6):
-        c = g + Vector((0, -0.29 - 0.1 * k, 0))
-        rigid.append((box("Rune", c, (0.012, 0.045, 0.027), soul, bevel=0.0, rot=(0, 0, 20 if k % 2 else -20)), "Hand.R"))
+        rigid.append((tube("Moustache", c + Vector((sx * 0.006, -0.103, -0.035)), c + Vector((sx * 0.04, -0.092, -0.07)),
+                           0.0065, 0.004, beard_m, segs=8), "Head"))
+
+    # One soul chain wound round the left forearm, its broken end hanging free
+    wrap = kit.spiral(P["elbow.L"].lerp(P["wrist.L"], 0.2), P["wrist.L"], 0.058, 2.0, phase=1.0)
+    rigid.append((kit.chain("ArmChain", wrap, soul_chain, link=0.028, wire=0.0055), "LowerArm.L"))
+    w = P["wrist.L"]
+    hang = [w + Vector((0.02, -0.01, 0)), w + Vector((0.04, 0.02, -0.1)), w + Vector((0.03, 0.04, -0.2))]
+    rigid.append((kit.chain("HangingChain", hang, soul_chain, link=0.028, wire=0.0055), "LowerArm.L"))
+
+    # Straight hand-and-a-half longsword
+    g = grip_point(P, "R")
+    rigid.append((tube("Grip", g + Vector((0, 0.1, 0)), g + Vector((0, -0.09, 0)), 0.016, 0.016, dark_leather, segs=8), "Hand.R"))
+    for k in range(4):
+        rigid.append((torus("Wrap", g + Vector((0, 0.07 - 0.045 * k, 0)), 0.017, 0.004, leather, rot=(90, 0, 0), segs=12, rings=4), "Hand.R"))
+    rigid.append((sphere("Pommel", g + Vector((0, 0.12, 0)), (0.026, 0.024, 0.026), iron, segs=10, rings=6), "Hand.R"))
+    rigid.append((box("Guard", g + Vector((0, -0.105, 0)), (0.22, 0.028, 0.028), iron, bevel=0.008), "Hand.R"))
+    for sx in (1, -1):
+        rigid.append((sphere("GuardEnd", g + Vector((sx * 0.112, -0.105, 0)), 0.018, iron, segs=8, rings=6), "Hand.R"))
+    rigid.append((kit.blade("Blade", g + Vector((0, -0.12, 0)), 0.92, 0.058, 0.016, steel, tip=0.12, taper=0.8), "Hand.R"))
+    rigid.append((box("Fuller", g + Vector((0, -0.42, 0)), (0.012, 0.52, 0.018), mat("FullerDark", (0.2, 0.2, 0.22), rough=0.4, metal=0.8), bevel=0.0), "Hand.R"))
 
     _bind(arm, segs, soft, rigid)
     build_warrior_animations(arm)

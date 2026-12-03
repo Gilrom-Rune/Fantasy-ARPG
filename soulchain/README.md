@@ -22,10 +22,11 @@ legs) and armour/clothing is shaped to the body. All four share **one skeleton**
 Animations: Idle, Run, Attack, Attack2, Cast, Hit, Death.
 
 ### Concept: The Chainwarden (dark world)
-`chainwarden` is a darker, simpler hero concept for a survivors-style game
-in a world where evil has taken over: blackened rust-eaten plate, a closed
-great helm with glowing soul-blue eyes, ghostly soul chains wrapped around
-him, a tattered cape and a jagged rune greatsword.
+`chainwarden` is a weathered wandering ranger for a survivors-style game in
+a world where evil has taken over: long hooded travel cloak, shoulder-length
+hair and a rugged beard, leather jerkin over a long split coat, bracers,
+tall boots and a straight longsword. One glowing soul chain wrapped round
+his left forearm is the only light on him.
 `tools/game_view.gd` shows a hero on dark ground from a survivors-style
 camera (or `--close` for a hero shot).
 
