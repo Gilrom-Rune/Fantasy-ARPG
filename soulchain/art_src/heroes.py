@@ -139,7 +139,7 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4
         B(c + V((0, -0.1, 0.028)), (0.012, 0.012, 0.012), 0.004, False),        # between the brows
         B(c + V((0.08, -0.04, 0.035)), (0.02, 0.03, 0.03), -0.006),             # temples
         # Eyes
-        B(c + V((0.032, -0.092, 0.012)), (0.019, 0.016, 0.013), -0.013),        # eye sockets
+        B(c + V((0.032, -0.092, 0.012)), (0.022, 0.018, 0.015), -0.014),        # eye sockets
         B(c + V((0.034, -0.092, -0.008)), (0.018, 0.012, 0.006), 0.003),        # lower lid / under-eye
         # Cheeks
         B(c + V((0.054, -0.072, -0.006)), (0.024, 0.022, 0.014), 0.0035),       # cheekbones (subtle)
@@ -174,19 +174,19 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0, iris=(0.3, 0.36, 0.4
     iris_m = mat("Iris", iris, rough=0.2)
     pupil = mat("Pupil", (0.02, 0.02, 0.02), rough=0.1)
     for sx in (1, -1):
-        e = c + V((sx * 0.031, -0.077, 0.012))  # eyeball centre, set into the socket
-        parts.append(sphere("Eyeball", e, 0.0094, sclera, segs=16, rings=12))
-        parts.append(sphere("Iris", e + V((0, -0.0084, 0)), (0.0047, 0.0019, 0.0047), iris_m, segs=14, rings=8))
-        parts.append(sphere("Pupil", e + V((0, -0.0098, 0)), (0.0021, 0.001, 0.0021), pupil, segs=10, rings=6))
+        e = c + V((sx * 0.032, -0.0753, 0.012))  # eyeball centre, set into the socket
+        parts.append(sphere("Eyeball", e, 0.0113, sclera, segs=16, rings=12))
+        parts.append(sphere("Iris", e + V((0, -0.0101, 0)), (0.0057, 0.0023, 0.0057), iris_m, segs=14, rings=8))
+        parts.append(sphere("Pupil", e + V((0, -0.0118, 0)), (0.0025, 0.0012, 0.0025), pupil, segs=10, rings=6))
         # Eyelids: the upper lid covers the top of the iris and the lower lid
         # rises to its bottom edge - a calm, steady gaze (no white above/below)
-        lid = sphere("UpperLid", e, 0.0104, skin_mat, segs=18, rings=12)
-        kit._delete_verts(lid, lambda co, e=e: co.z < e.z + 0.0012 + 0.0016 * abs(co.x - e.x) / 0.01 or co.y > e.y + 0.004)
+        lid = sphere("UpperLid", e, 0.0124, skin_mat, segs=18, rings=12)
+        kit._delete_verts(lid, lambda co, e=e: co.z < e.z + 0.0014 + 0.0019 * abs(co.x - e.x) / 0.012 or co.y > e.y + 0.0048)
         parts.append(lid)
-        crease = tube("LidCrease", e + V((-0.009, -0.0075, 0.0052)), e + V((0.009, -0.0075, 0.0052)), 0.0016, 0.0016, skin_mat, segs=6)
+        crease = tube("LidCrease", e + V((-0.011, -0.009, 0.0062)), e + V((0.011, -0.009, 0.0062)), 0.0018, 0.0018, skin_mat, segs=6)
         parts.append(crease)
-        low = sphere("LowerLid", e, 0.0102, skin_mat, segs=18, rings=12)
-        kit._delete_verts(low, lambda co, e=e: co.z > e.z - 0.0042 or co.y > e.y + 0.004)
+        low = sphere("LowerLid", e, 0.0122, skin_mat, segs=18, rings=12)
+        kit._delete_verts(low, lambda co, e=e: co.z > e.z - 0.005 or co.y > e.y + 0.0048)
         parts.append(low)
         # Ear: flattened shell with a hollow inside
         ear = sphere("Ear", c + V((sx * 0.083, 0.018, -0.01)), (0.008, 0.019, 0.026), skin_mat, segs=16, rings=12, rot=(0, 0, sx * -12))
