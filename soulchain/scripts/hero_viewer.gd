@@ -30,6 +30,7 @@ func _ready() -> void:
 		var h: Node3D = scene.instantiate()
 		h.position = Vector3((i - 1.5) * SPACING, 0, 0)
 		add_child(h)
+		HeroRig.setup(h)  # cloth / hair physics (if the hero has any)
 		heroes.append(h)
 		var ap: AnimationPlayer = h.find_child("AnimationPlayer", true, false)
 		for a in LOOPING:

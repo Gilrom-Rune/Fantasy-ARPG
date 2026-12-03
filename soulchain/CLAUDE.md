@@ -1,5 +1,12 @@
 # Notes for Claude (Soul Chain, the new project)
 
+## STANDING RULES for every model change and every new model (owner's request)
+1. Full skeleton: body bones + finger bones (thumb + 4 fingers, 3 joints each; automatic via `kit.build_armature`). Set `P["grips"]` to the hands that hold something.
+2. Every cloak, cape, coat panel, skirt, hanging cloth, hair lock and hanging chain gets its own bone chain (`kit.cloak_chains` / `kit.chain_bones`, named `Cloth_<Chain>_<i>`) and is skinned ONLY to that chain. `HeroRig.setup(hero)` (scripts/hero_rig.gd) gives them spring physics + body collisions in Godot; tune feel in `HeroRig.STYLES`.
+3. Weapons must sit in a closed fist: build them along -Y through `grip_point(P, side)` (handle radius ~0.017). Verify with `tools/hand_check.gd` for Idle + every attack.
+4. Verify flow with `tools/motion_test.gd` (runs a circle, stops, attacks; compare with `--no-physics`). Watch for: cloth flying flat (raise gravity/stiffness), clipping, hair/meshes in the wrong place.
+5. Beware reusing variable names in builder functions (a reused `c` once moved the hair to the hand).
+
 - This folder is a fresh Godot 4.7 project. The old prototype in the parent folder is kept as-is; don't change it unless asked.
 - The owner is new to programming: Claude writes the code; keep it readable and explain changes in plain language.
 - Core idea to build around: Soul Chains (link gem slots so linked skills share passive gems).

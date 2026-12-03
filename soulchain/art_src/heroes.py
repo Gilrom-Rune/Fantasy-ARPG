@@ -142,17 +142,9 @@ def make_head(P, skin_mat, eye_mat, brow_mat=None, jaw=1.0):
 
 
 def make_hands(P, material):
-    """Mitten-style hands with a thumb; each follows its Hand bone."""
-    out = []
-    for s in ("L", "R"):
-        w, t = P["wrist." + s], P["hand_tip." + s]
-        palm = tube("Hand." + s, w + (t - w) * 0.05, w + (t - w) * 0.85, 0.036, 0.032, material,
-                    squash=(1.0, 0.62), segs=10)
-        thumb = tube("Thumb." + s, w + (t - w) * 0.25 + Vector((0, -0.03, 0)), w + (t - w) * 0.6 + Vector((0, -0.045, 0)),
-                     0.014, 0.011, material, segs=8)
-        out.append((palm, "Hand." + s))
-        out.append((thumb, "Hand." + s))
-    return out
+    """Hands with a palm, a thumb and four 3-jointed fingers. Hands listed in
+    P["grips"] are closed around a weapon handle, the others relaxed."""
+    return kit.make_hand_meshes(P, material)
 
 
 def torso(lo, hi, half_width=0.175):
@@ -170,8 +162,8 @@ def torso(lo, hi, half_width=0.175):
 
 
 def grip_point(P, side="R"):
-    w, t = P["wrist." + side], P["hand_tip." + side]
-    return w + (t - w) * 0.5
+    """Centre of the handle held in this hand (weapons are built along -Y from here)."""
+    return kit.grip_center(P, side)
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +174,7 @@ def build_warrior():
     """Plate-armoured knight with a red tabard and cape and a greatsword."""
     kit.reset_scene()
     P = kit.body_points(build=1.08)
+    P["grips"] = ("R",)
     arm, segs = kit.build_armature(P)
 
     chain = mat("Chainmail", (0.30, 0.31, 0.33), rough=0.5, metal=0.6)
@@ -308,6 +301,7 @@ def build_ranger():
     """Hooded woodland archer with a longbow and a quiver."""
     kit.reset_scene()
     P = kit.body_points(build=0.98)
+    P["grips"] = ("L",)
     arm, segs = kit.build_armature(P)
     green = mat("ForestGreen", (0.16, 0.36, 0.18), rough=0.85)
     dark_green = mat("DarkGreen", (0.09, 0.2, 0.1), rough=0.9)
@@ -413,6 +407,7 @@ def build_mage():
     """Robed wizard with a pointed hat, long beard and a crystal staff."""
     kit.reset_scene()
     P = kit.body_points(build=0.96)
+    P["grips"] = ("R",)
     arm, segs = kit.build_armature(P)
     robe = mat("Robe", (0.2, 0.17, 0.38), rough=0.85)
     robe_dark = mat("RobeDark", (0.11, 0.09, 0.2), rough=0.9)
@@ -521,6 +516,7 @@ def build_rogue():
     """Masked, hooded rogue in dark leathers with twin daggers."""
     kit.reset_scene()
     P = kit.body_points(build=0.95)
+    P["grips"] = ("L", "R")
     arm, segs = kit.build_armature(P)
     cloth = mat("Shadow", (0.17, 0.15, 0.2), rough=0.85)
     leather = mat("DarkLeather", (0.2, 0.13, 0.1), rough=0.7)
@@ -789,7 +785,27 @@ def build_chainwarden():
     is the only light on him."""
     kit.reset_scene()
     P = kit.body_points(build=1.02)
-    arm, segs = kit.build_armature(P)
+    P["grips"] = ("R",)
+    c = head_c = Vector((0, -0.01, 1.655))  # head centre
+
+    # Cloth and hair bone chains (spring physics in Godot makes them flow)
+    CLOAK = dict(top=1.47, length=1.2, top_w=0.19, bottom_w=0.36, y0=0.13, curve=0.08, tilt=0.1)
+    COAT_F = {sx: dict(top=1.04, length=0.56, top_w=0.075, bottom_w=0.1, y0=0.13, curve=0.03, tilt=0.0, x_shift=sx * 0.085) for sx in (1, -1)}
+    COAT_B = dict(top=1.04, length=0.56, top_w=0.16, bottom_w=0.2, y0=0.13, curve=0.03, tilt=0.02)
+    cloak_bones = kit.cloak_chains("Cloak", CLOAK, columns=4, links=4, parent="Chest")
+    coat_l = kit.cloak_chains("CoatFL", COAT_F[1], columns=1, links=3, parent="UpperLeg.L", front=True)
+    coat_r = kit.cloak_chains("CoatFR", COAT_F[-1], columns=1, links=3, parent="UpperLeg.R", front=True)
+    coat_b = kit.cloak_chains("CoatB", COAT_B, columns=2, links=3, parent="Hips")
+    hair_l = kit.chain_bones("HairL", [c + Vector((0.08, 0.01, 0.02)), c + Vector((0.1, 0.03, -0.08)), c + Vector((0.115, 0.045, -0.19))], "Head")
+    hair_r = kit.chain_bones("HairR", [c + Vector((-0.08, 0.01, 0.02)), c + Vector((-0.1, 0.03, -0.08)), c + Vector((-0.115, 0.045, -0.19))], "Head")
+    hair_b = []
+    for k, x in enumerate((-0.035, 0.035)):
+        hair_b += kit.chain_bones("HairB%d" % k, [c + Vector((x, 0.075, 0.03)), c + Vector((x * 1.2, 0.1, -0.08)), c + Vector((x * 1.3, 0.11, -0.19))], "Head")
+    w = P["wrist.L"]
+    hang = [w + Vector((0.02, -0.01, 0)), w + Vector((0.04, 0.02, -0.1)), w + Vector((0.03, 0.04, -0.2))]
+    soul_bones = kit.chain_bones("SoulChain", hang, "LowerArm.L")
+    arm, segs = kit.build_armature(P, extra=cloak_bones + coat_l + coat_r + coat_b + hair_l + hair_r + hair_b + soul_bones)
+    names = kit.bone_names
 
     cloak_m = mat("TravelCloak", (0.17, 0.17, 0.15), rough=0.95)
     coat = mat("Coat", (0.19, 0.15, 0.12), rough=0.9)
@@ -820,13 +836,11 @@ def build_chainwarden():
         rigid.append((box("Lace", (0, -0.142 + 0.004 * k, z), (0.05, 0.008, 0.006), dark_leather, bevel=0.0, rot=(0, 25 if k % 2 else -25, 0)), "Chest"))
     # Long coat skirts: two front panels split down the middle, and a back panel
     for sx in (1, -1):
-        panel = kit.cloak("CoatFront", coat, top=1.04, length=0.56, top_w=0.075, bottom_w=0.1, y0=0.13, curve=0.03,
-                          folds=2, fold_depth=0.012, ragged=0.03, tilt=0.0, thickness=0.008, x_shift=sx * 0.085, seed=20 + sx)
+        panel = kit.cloak("CoatFront", coat, folds=2, fold_depth=0.012, ragged=0.03, thickness=0.008, seed=20 + sx, **COAT_F[sx])
         _flip_front(panel)
-        kit.skin(panel, arm, segs, only=["Hips", "UpperLeg.L" if sx > 0 else "UpperLeg.R"], sharp=2.0)
-    back = kit.cloak("CoatBack", coat, top=1.04, length=0.56, top_w=0.16, bottom_w=0.2, y0=0.13, curve=0.03,
-                     folds=3, fold_depth=0.012, ragged=0.03, tilt=0.02, thickness=0.008, seed=23)
-    kit.skin(back, arm, segs, only=["Hips", "UpperLeg.L", "UpperLeg.R"], sharp=2.0)
+        kit.skin(panel, arm, segs, only=names(coat_l if sx > 0 else coat_r), sharp=3.0)
+    back = kit.cloak("CoatBack", coat, folds=3, fold_depth=0.012, ragged=0.03, thickness=0.008, seed=23, **COAT_B)
+    kit.skin(back, arm, segs, only=names(coat_b), sharp=3.0)
     # Belts: a wide one at the waist, with a knife and a pouch
     rigid.append((torus("Belt", (0, 0, 1.03), 0.152, 0.024, dark_leather, scale=(1.0, 0.8, 1)), "Hips"))
     rigid.append((box("Buckle", (0, -0.125, 1.03), (0.05, 0.018, 0.045), iron, bevel=0.006), "Hips"))
@@ -834,9 +848,8 @@ def build_chainwarden():
     rigid.append((box("KnifeSheath", (0.13, -0.05, 0.93), (0.03, 0.025, 0.17), dark_leather, bevel=0.008, rot=(0, -10, 0)), "Hips"))
     rigid.append((tube("KnifeHilt", (0.135, -0.05, 1.01), (0.14, -0.05, 1.09), 0.012, 0.012, dark_leather, segs=8), "Hips"))
     # Long travel cloak with a cowl and the hood pushed back
-    cloak = kit.cloak("Cloak", cloak_m, top=1.47, length=1.2, top_w=0.19, bottom_w=0.36, y0=0.13, curve=0.08,
-                      folds=7, fold_depth=0.035, ragged=0.1, tilt=0.1, seed=9)
-    kit.skin(cloak, arm, segs, only=["Chest", "Spine", "Hips"], sharp=2.0)
+    cloak = kit.cloak("Cloak", cloak_m, folds=7, fold_depth=0.035, ragged=0.1, seed=9, **CLOAK)
+    kit.skin(cloak, arm, segs, only=names(cloak_bones), sharp=3.0)
     # Cowl: drapes over the shoulders instead of sticking out
     cowl = lathe("Cowl", [(0.075, 0.05), (0.11, 0.0), (0.17, -0.04), (0.2, -0.09), (0.205, -0.12)], cloak_m, segs=28,
                  center=(0, 0.015, 1.5), scale_xy=(1.0, 0.82))
@@ -849,8 +862,8 @@ def build_chainwarden():
     for s in ("L", "R"):
         rigid.append((tube("Bracer." + s, P["elbow." + s].lerp(P["wrist." + s], 0.3), P["wrist." + s], 0.05, 0.044, dark_leather), "LowerArm." + s))
         for k in range(2):
-            c = P["elbow." + s].lerp(P["wrist." + s], 0.45 + 0.3 * k)
-            rigid.append((torus("BracerStrap." + s, c, 0.05, 0.006, leather, rot=(0, 45 if s == "L" else -45, 0)), "LowerArm." + s))
+            strap_c = P["elbow." + s].lerp(P["wrist." + s], 0.45 + 0.3 * k)
+            rigid.append((torus("BracerStrap." + s, strap_c, 0.05, 0.006, leather, rot=(0, 45 if s == "L" else -45, 0)), "LowerArm." + s))
     _boots(P, rigid, dark_leather, cuff=leather, height=0.3)
     for piece, bone in make_hands(P, skin_m):
         rigid.append((piece, bone))
@@ -858,9 +871,9 @@ def build_chainwarden():
     # Head: weathered face, shoulder-length hair, rugged short beard
     for piece in make_head(P, skin_m, eye, hair, jaw=1.15):
         rigid.append((piece, "Head"))
-    c = Vector((0, -0.01, 1.655))
+    c = head_c
     # Hair: a cap of hair, then loose locks swept back from the forehead and
-    # falling past the ears to the shoulders
+    # falling past the ears to the shoulders (the long locks follow hair chains)
     rigid.append((sphere("HairTop", c + Vector((0, 0.018, 0.035)), (0.094, 0.104, 0.098), hair, segs=24, rings=16), "Head"))
     for k in range(7):
         x = -0.06 + 0.02 * k
@@ -871,10 +884,12 @@ def build_chainwarden():
         for k in range(4):
             a = c + Vector((sx * (0.07 + 0.008 * k), -0.02 + 0.03 * k, 0.04))
             b = a + Vector((sx * (0.035 + 0.01 * k), 0.03, -0.2 + 0.015 * k))
-            rigid.append((tube("HairLock", a, b, 0.022, 0.006, hair, segs=8, squash=(0.6, 1.0)), "Head"))
+            lock = tube("HairLock", a, b, 0.022, 0.006, hair, segs=8, squash=(0.6, 1.0))
+            kit.skin(lock, arm, segs, only=names(hair_l if sx > 0 else hair_r), sharp=3.0)
     for k in range(5):
         a = c + Vector((-0.05 + 0.025 * k, 0.075, 0.03))
-        rigid.append((tube("HairBack", a, a + Vector((0.01 * (k - 2), 0.035, -0.22)), 0.026, 0.008, hair, segs=8, squash=(1.0, 0.6)), "Head"))
+        lock = tube("HairBack", a, a + Vector((0.01 * (k - 2), 0.035, -0.22)), 0.026, 0.008, hair, segs=8, squash=(1.0, 0.6))
+        kit.skin(lock, arm, segs, only=names(hair_b), sharp=3.0)
     # Short rugged beard: follows the jaw and chin, leaves the cheeks and mouth clear
     beard = sphere("Beard", c + Vector((0, -0.03, -0.064)), (0.073, 0.073, 0.058), beard_m, segs=32, rings=22)
     kit._delete_verts(beard, lambda co: co.z > c.z - 0.03)
@@ -887,9 +902,8 @@ def build_chainwarden():
     # One soul chain wound round the left forearm, its broken end hanging free
     wrap = kit.spiral(P["elbow.L"].lerp(P["wrist.L"], 0.2), P["wrist.L"], 0.058, 2.0, phase=1.0)
     rigid.append((kit.chain("ArmChain", wrap, soul_chain, link=0.028, wire=0.0055), "LowerArm.L"))
-    w = P["wrist.L"]
-    hang = [w + Vector((0.02, -0.01, 0)), w + Vector((0.04, 0.02, -0.1)), w + Vector((0.03, 0.04, -0.2))]
-    rigid.append((kit.chain("HangingChain", hang, soul_chain, link=0.028, wire=0.0055), "LowerArm.L"))
+    hanging = kit.chain("HangingChain", hang, soul_chain, link=0.028, wire=0.0055)
+    kit.skin(hanging, arm, segs, only=names(soul_bones), sharp=3.0)
 
     # Straight hand-and-a-half longsword
     g = grip_point(P, "R")
@@ -912,6 +926,7 @@ def build_body_check():
     """Just the muscled body and head (no clothes), for checking anatomy."""
     kit.reset_scene()
     P = kit.body_points(build=1.0)
+    P["grips"] = ()
     arm, segs = kit.build_armature(P)
     suit = mat("Suit", (0.62, 0.6, 0.58), rough=0.55)
     skin_m = mat("Skin", SKIN)

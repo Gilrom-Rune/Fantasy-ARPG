@@ -278,9 +278,13 @@ for _s in ("L", "R"):
 DEFORM = [b[0] for b in BONES if b[0] != "Root"]
 
 
-def build_armature(P, name="Armature"):
+def build_armature(P, name="Armature", extra=()):
+    """Builds the skeleton: the body bones, finger bones for both hands (see
+    hand_layout), and any `extra` bones (cloth / hair chains), given as
+    (name, head, tail, parent) with head/tail as Vectors."""
     P = dict(P)
     P["pelvis_low"] = Vector((0, 0, 0.25))
+    extra = list(finger_bones(P)) + list(extra)
     arm_data = bpy.data.armatures.new(name)
     arm = link(bpy.data.objects.new(name, arm_data))
     bpy.context.view_layer.objects.active = arm
@@ -296,6 +300,13 @@ def build_armature(P, name="Armature"):
             b.parent = eb[parent]
             b.use_connect = False
         b.use_deform = bname != "Root"
+    for (bname, h, t, parent) in extra:
+        b = eb.new(bname)
+        b.head = h
+        b.tail = t
+        b.roll = 0.0
+        b.parent = eb[parent]
+        b.use_connect = False
     bpy.ops.object.mode_set(mode='OBJECT')
     segs = {}
     for b in arm_data.bones:
@@ -336,7 +347,7 @@ def skin(obj, arm, segs, rigid=None, only=None, sharp=4.0):
     rigid: bone name -> the whole piece moves with that one bone (helmets, weapons...).
     only: list of bones the piece may follow (e.g. a cape only follows the spine).
     sharp: higher = each vertex sticks more to its nearest bone."""
-    for b in DEFORM:
+    for b in dict.fromkeys(list(DEFORM) + list(only or []) + ([rigid] if rigid else [])):
         obj.vertex_groups.new(name=b)
     groups = {g.name: g for g in obj.vertex_groups}
     mw = obj.matrix_world
@@ -405,7 +416,7 @@ def key_pose(arm, frame, pose, bones):
     A tuple rotates the bone relative to its parent; an Aim points it in an
     absolute direction. bones: every bone used in this action (others rest)."""
     total = {}  # bone -> its full rotation away from rest, in skeleton space
-    order = [b[0] for b in BONES]  # parents always come before children
+    order = [b.name for b in arm.data.bones]  # created parents-first
     for bname in order:
         parent = arm.data.bones[bname].parent
         parent_total = total[parent.name] if parent else Quaternion()
@@ -772,3 +783,139 @@ def blade(name, base, length, width, thickness, material, tip=0.18, taper=0.82, 
         bm.faces.new((rings[-1][j], rings[-1][(j + 1) % 4], tipv))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return _finish(bm, name, material, smooth=False)
+
+
+
+# ---------------------------------------------------------------------------
+# Hands with real fingers
+# ---------------------------------------------------------------------------
+# Each hand has a thumb and four fingers, 3 bones each. A hand listed in
+# P["grips"] is closed around a weapon handle; the other hand is relaxed.
+# The handle runs along the Y axis (weapons are built along -Y); the index
+# finger is on the blade side (-Y), the pinky on the pommel side (+Y).
+
+FINGERS = (("Index", -0.027, 0.95), ("Middle", -0.009, 1.05), ("Ring", 0.009, 1.0), ("Pinky", 0.026, 0.8))
+FINGER_LEN = (0.036, 0.026, 0.021)
+GRIP_CURL = (70, 60, 50)     # degrees at each joint: wraps a 0.017m-radius handle snugly
+RELAXED_CURL = (18, 24, 16)
+GRIP_RADIUS = 0.017
+
+
+def hand_frame(P, side):
+    """(wrist, along-hand dir u, knuckle-line dir v, palm-facing dir p)."""
+    w, t = P["wrist." + side], P["hand_tip." + side]
+    u = (t - w).normalized()
+    v = Vector((0, 1, 0))
+    p = u.cross(v).normalized() * (1 if side == "R" else -1)
+    return w, u, v, p
+
+
+def grip_center(P, side):
+    """Where a held weapon's handle passes through the closed hand."""
+    w, u, v, p = hand_frame(P, side)
+    return w + u * 0.072 + p * 0.033
+
+
+def hand_layout(P, side):
+    """Joint positions of every finger: {finger: [knuckle, j1, j2, tip]}."""
+    w, u, v, p = hand_frame(P, side)
+    closed = side in P.get("grips", ())
+    curl = GRIP_CURL if closed else RELAXED_CURL
+    out = {}
+    for name, off, scale in FINGERS:
+        pts = [w + u * 0.088 + v * off + p * 0.004]
+        th = 0.0
+        for L, a in zip(FINGER_LEN, curl):
+            th += math.radians(a)
+            pts.append(pts[-1] + (u * math.cos(th) + p * math.sin(th)) * L * scale)
+        out[name] = pts
+    # Thumb: from the base of the palm on the index side. Closed, it wraps
+    # over the handle and rests across the index finger.
+    t0 = w + u * 0.028 - v * 0.03 + p * 0.016
+    if closed:
+        out["Thumb"] = [t0, t0 + u * 0.022 + p * 0.03 - v * 0.004, t0 + u * 0.048 + p * 0.05 - v * 0.004,
+                        t0 + u * 0.07 + p * 0.05 + v * 0.0]
+    else:
+        out["Thumb"] = [t0, t0 + u * 0.03 + p * 0.012 - v * 0.012, t0 + u * 0.055 + p * 0.02 - v * 0.016,
+                        t0 + u * 0.074 + p * 0.026 - v * 0.016]
+    return out
+
+
+def finger_bones(P):
+    out = []
+    for side in ("L", "R"):
+        for name, pts in hand_layout(P, side).items():
+            parent = "Hand." + side
+            for k in range(3):
+                bname = "%s%d.%s" % (name, k + 1, side)
+                out.append((bname, pts[k], pts[k + 1], parent))
+                parent = bname
+    return out
+
+
+def oriented_box(name, center, axes, size, material, bevel=0.006):
+    """A box whose sides follow the given axes (3 vectors)."""
+    b = box(name, (0, 0, 0), size, material, bevel=bevel)
+    m = Matrix((axes[0], axes[1], axes[2])).transposed().to_4x4()
+    b.data.transform(Matrix.Translation(center) @ m)
+    return b
+
+
+def make_hand_meshes(P, material):
+    """Palm, knuckles, finger segments and thumb for both hands.
+    Returns [(piece, bone)] - each piece moves rigidly with its bone."""
+    out = []
+    for side in ("L", "R"):
+        w, u, v, p = hand_frame(P, side)
+        palm_c = w + u * 0.048
+        out.append((oriented_box("Palm." + side, palm_c, (u, v, p), (0.085, 0.078, 0.03), material, bevel=0.01), "Hand." + side))
+        for name, pts in hand_layout(P, side).items():
+            r = 0.0105 if name == "Thumb" else 0.0088
+            for k in range(3):
+                piece = tube("%s%d.%s" % (name, k + 1, side), pts[k], pts[k + 1], r * (1 - 0.08 * k), r * (0.92 - 0.08 * k), material, segs=8)
+                out.append((piece, "%s%d.%s" % (name, k + 1, side)))
+                out.append((sphere("Joint", pts[k + 1], r * (0.9 - 0.08 * k), material, segs=8, rings=5), "%s%d.%s" % (name, k + 1, side)))
+            out.append((sphere("Knuckle", pts[0], r * 1.05, material, segs=8, rings=5), "Hand." + side))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Cloth & hair bone chains (driven by spring physics in Godot)
+# Bones are named Cloth_<Chain>_<index>; index 0 is the root (pinned end).
+# ---------------------------------------------------------------------------
+
+def chain_bones(chain, points, parent):
+    """Bones along a path of points: [(name, head, tail, parent), ...]."""
+    out = []
+    prev = parent
+    for k in range(len(points) - 1):
+        bname = "Cloth_%s_%d" % (chain, k)
+        out.append((bname, Vector(points[k]), Vector(points[k + 1]), prev))
+        prev = bname
+    return out
+
+
+def cloak_xyz(u, t, top=1.44, length=0.9, top_w=0.17, bottom_w=0.27, y0=0.1, curve=0.07, tilt=0.06, x_shift=0.0, **_):
+    """A point on a cloak() surface (without folds): u = -1..1 across, t = 0..1 down."""
+    w = top_w + (bottom_w - top_w) * t
+    return Vector((x_shift + w * u, y0 + curve * (1 - u * u) * (0.4 + 0.6 * t) + tilt * t, top - length * t))
+
+
+def cloak_chains(chain, params, columns=4, links=4, parent="Chest", front=False):
+    """Bone chains running down a cloak/panel built with cloak(**params).
+    front=True for panels that were flipped to the front with -Y."""
+    bones = []
+    for c in range(columns):
+        u = -1 + (2 * c + 1) / columns
+        pts = []
+        for k in range(links + 1):
+            q = cloak_xyz(u, k / links, **params)
+            if front:
+                q.y = -q.y
+            pts.append(q)
+        bones += chain_bones("%s%d" % (chain, c), pts, parent)
+    return bones
+
+
+def bone_names(bones):
+    return [b[0] for b in bones]

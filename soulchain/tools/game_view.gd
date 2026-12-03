@@ -97,6 +97,7 @@ func _initialize() -> void:
 
 	var h: Node3D = (load("res://assets/heroes/%s.glb" % hero) as PackedScene).instantiate()
 	root.add_child(h)
+	HeroRig.setup(h)
 	h.rotation.y = deg_to_rad(25)
 	# The hero's soul-light: a soft blue glow that travels with them, so
 	# they stay readable on dark ground. (The game will do the same.)
