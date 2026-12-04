@@ -966,20 +966,76 @@ def build_chainwarden():
     soft.append(body)
     # Trousers and a fitted leather jerkin over the shirt
     soft.append(kit.shell(body, "Trousers", trousers, lambda co: 0.2 < co.z < 1.02, offset=0.008, thickness=0.005))
-    jerkin, jerkin_hem = kit.shell(body, "Jerkin", leather, torso(0.98, 1.4), offset=0.022, thickness=0.01,
-                                   smooth_edge=6, trim=dark_leather, trim_radius=0.006)
+    # Leather jerkin: thick leather (smooths over the muscles), split down
+    # the front into a V-neck, laced through iron eyelets, stitched seams
+    def slit(z):
+        """Half-width of the front opening at height z (a laced slit, opening into a V)."""
+        return 0.008 + max(0.0, z - 1.31) * 0.42
+
+    def jerkin_keep(co):
+        if not torso(0.98, 1.4)(co):
+            return False
+        return not (co.y < 0 and abs(co.x) < slit(co.z))
+    jerkin, jerkin_hem = kit.shell(body, "Jerkin", leather, jerkin_keep, offset=0.024, thickness=0.011,
+                                   smooth_edge=4, soften=10, detail=2, trim=dark_leather, trim_radius=0.0055)
     soft.append(jerkin)
     soft.append(jerkin_hem)
+    bpy.context.view_layer.update()
+    lace = mat("JerkinLace", (0.42, 0.3, 0.19), rough=0.8)
+    eyelets = {1: [], -1: []}
+    for k in range(8):
+        z = 1.03 + 0.036 * k
+        for sx in (1, -1):
+            sp = kit.surface_point(jerkin, sx * (slit(z) + 0.009), z, lift=0.001)
+            if sp:
+                eyelets[sx].append(sp)
+                soft.append(torus("Eyelet", sp, 0.0045, 0.0016, iron, rot=(90, 0, 0), segs=10, rings=5))
+    pairs = list(zip(eyelets[1], eyelets[-1]))
+    for k in range(len(pairs) - 1):  # criss-cross: left eyelet to the right one above, and back
+        for a, b in ((pairs[k][0], pairs[k + 1][1]), (pairs[k][1], pairs[k + 1][0])):
+            mid = (a + b) / 2 + Vector((0, -0.004, 0))
+            soft.append(tube("Lace", a, mid, 0.0021, 0.0021, lace, segs=6))
+            soft.append(tube("Lace", mid, b, 0.0021, 0.0021, lace, segs=6))
+    if pairs:  # loose lace ends hanging from the top pair
+        for top in pairs[-1]:
+            soft.append(tube("LaceEnd", top, top + Vector((0.004, -0.006, -0.07)), 0.002, 0.0015, lace, segs=6))
+    # Stitched seams down the front panels
+    stitch = mat("Stitch", (0.52, 0.42, 0.3), rough=0.8)
+    for sx in (1, -1):
+        for k in range(14):
+            z = 1.0 + 0.026 * k
+            sp = kit.surface_point(jerkin, sx * 0.085, z, lift=0.0008)
+            if sp:
+                soft.append(box("Stitch", sp, (0.0025, 0.002, 0.011), stitch, bevel=0.0, rot=(0, sx * 8, 0)))
+    # Sword strap (baldric) across the chest, right shoulder to left hip, iron buckle in the middle
+    raw = []
+    for k in range(19):
+        t = k / 18
+        x, z = -0.13 + 0.27 * t, 1.43 - 0.44 * t
+        sp = kit.surface_point(jerkin, x, z, lift=0.006)
+        raw.append(sp if (sp is not None and sp.y < -0.07) else None)  # hits through the opening don't count
+    # Bridge any gaps (where the strap crosses the laced opening) between neighbours
+    strap_pts = []
+    known = [i for i, q in enumerate(raw) if q is not None]
+    for i, q in enumerate(raw):
+        if q is None and known:
+            lo = max([k for k in known if k < i], default=None)
+            hi = min([k for k in known if k > i], default=None)
+            if lo is not None and hi is not None:
+                q = raw[lo].lerp(raw[hi], (i - lo) / (hi - lo)) + Vector((0, -0.006, 0))
+        if q is not None:
+            strap_pts.append(q)
+    if len(strap_pts) > 1:
+        soft.append(kit.strap("Baldric", strap_pts, 0.042, 0.006, dark_leather))
+    if len(strap_pts) > 4:
+        mid = strap_pts[len(strap_pts) // 2]
+        soft.append(box("BaldricBuckle", mid + Vector((0, -0.006, 0)), (0.05, 0.008, 0.042), iron, bevel=0.006, rot=(0, -30, 0)))
+        soft.append(box("BuckleHole", mid + Vector((0, -0.011, 0)), (0.03, 0.006, 0.022), dark_leather, bevel=0.002, rot=(0, -30, 0)))
     # Loose shirt sleeves with folds, bunching above the bracers
     for s in ("L", "R"):
         soft.append(kit.sleeve(body, "Sleeve." + s, shirt, P["shoulder." + s], P["elbow." + s], P["wrist." + s],
                                seed=3 if s == "L" else 4, bunch_at=0.32))
-    # Neat stitched collar along the jerkin's top edge
-    rigid.append((torus("JerkinCollar", (0, -0.005, 1.395), 0.13, 0.018, dark_leather, scale=(1.05, 0.88, 1.0), rot=(-8, 0, 0)), "Chest"))
     # Lacing down the jerkin front
-    for k in range(5):
-        z = 1.36 - 0.07 * k
-        rigid.append((box("Lace", (0, -0.142 + 0.004 * k, z), (0.05, 0.008, 0.006), dark_leather, bevel=0.0, rot=(0, 25 if k % 2 else -25, 0)), "Chest"))
     # Long coat skirts: two front panels split down the middle, and a back panel
     for sx in (1, -1):
         panel = kit.cloak("CoatFront", coat, folds=2, fold_depth=0.012, ragged=0.03, thickness=0.008, seed=20 + sx, **COAT_F[sx])
@@ -997,13 +1053,29 @@ def build_chainwarden():
     cloak = kit.cloak("Cloak", cloak_m, folds=7, fold_depth=0.035, ragged=0.1, seed=9, **CLOAK)
     kit.skin(cloak, arm, segs, only=names(cloak_bones), sharp=3.0)
     # Cowl: drapes over the shoulders instead of sticking out
-    cowl = lathe("Cowl", [(0.075, 0.05), (0.11, 0.0), (0.17, -0.04), (0.2, -0.09), (0.205, -0.12)], cloak_m, segs=28,
-                 center=(0, 0.015, 1.5), scale_xy=(1.0, 0.82))
-    kit._delete_verts(cowl, lambda co: co.y < -0.11 and co.z < 1.43)  # open at the front, like a draped scarf
+    cowl = lathe("Cowl", [(0.075, 0.06), (0.1, 0.02), (0.15, -0.025), (0.195, -0.075), (0.215, -0.115), (0.218, -0.13)],
+                 cloak_m, segs=56, center=(0, 0.015, 1.5), scale_xy=(1.0, 0.84))
+    # open at the front in a V that widens downward, where the cloak is pinned
+    kit._delete_verts(cowl, lambda co: co.y < -0.06 and abs(co.x) < 0.012 + max(0.0, 1.47 - co.z) * 0.75)
+    cowl_c = Vector((0, 0.015, 1.43))
+    folds = []
+    for k in range(14):  # soft vertical folds all round
+        ang = 2 * math.pi * k / 14
+        d = Vector((math.cos(ang) * 0.2, math.sin(ang) * 0.17, -0.03))
+        folds.append(kit.Bump(cowl_c + d, (0.03, 0.03, 0.06), 0.008 if k % 2 else -0.005, mirror=False))
+    kit.sculpt(cowl, folds)
+    sol = cowl.modifiers.new("thick", 'SOLIDIFY')
+    sol.thickness = 0.01
+    cowl = kit.bake_modifiers(cowl, cloak_m)
     rigid.append((cowl, "Chest"))
+    # Round iron brooch pinning the cloak at the left collarbone
+    br = Vector((0.03, -0.145, 1.452))
+    rigid.append((torus("Brooch", br, 0.019, 0.0045, iron, rot=(90, 0, 0), segs=20, rings=6), "Chest"))
+    rigid.append((tube("BroochFace", br + Vector((0, 0.003, 0)), br + Vector((0, -0.003, 0)), 0.015, 0.015,
+                       mat("BroochDark", (0.2, 0.19, 0.2), rough=0.4, metal=0.8), segs=16), "Chest"))
+    rigid.append((tube("BroochPin", br + Vector((-0.03, -0.005, -0.004)), br + Vector((0.03, -0.005, 0.004)), 0.0025, 0.0018, iron, segs=6), "Chest"))
     hood_back = sphere("HoodDown", (0, 0.12, 1.5), (0.13, 0.08, 0.09), cloak_m, segs=20, rings=12)
     rigid.append((hood_back, "Chest"))
-    rigid.append((sphere("Clasp", (0.1, -0.1, 1.47), 0.02, iron, segs=10, rings=6), "Chest"))
 
     for s in ("L", "R"):
         el, wr = P["elbow." + s], P["wrist." + s]

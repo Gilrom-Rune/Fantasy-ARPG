@@ -635,7 +635,7 @@ def sculpt(obj, bumps):
 
 
 def shell(source, name, material, keep, offset=0.02, thickness=0.012, bumps=None, trim=None, trim_radius=0.005,
-          smooth_edge=0):
+          smooth_edge=0, soften=0, detail=0):
     """Clothing or armour that hugs the body: a copy of the body's surface,
     pushed out by `offset`, keeping only the vertices where keep(co) is True,
     then given thickness. Because it follows the body, muscles show through.
@@ -647,7 +647,25 @@ def shell(source, name, material, keep, offset=0.02, thickness=0.012, bumps=None
     me.update()
     for v in me.vertices:
         v.co = v.co + v.normal * offset
+    # detail: subdivide the region first so cut edges (openings, necklines) are precise
+    _delete_verts(obj, lambda co: not keep(co) and not _near_keep(co, keep))
+    for _ in range(detail):
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True, smooth=1.0)
+        bm.to_mesh(obj.data)
+        bm.free()
     _delete_verts(obj, lambda co: not keep(co))
+    if soften:
+        # Stiff material (thick leather): smooth over the body's muscle detail
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        inner = [v for v in bm.verts if not v.is_boundary]
+        for _ in range(soften):
+            bmesh.ops.smooth_vert(bm, verts=inner, factor=0.5,
+                                  use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        bm.to_mesh(obj.data)
+        bm.free()
     if smooth_edge:
         _smooth_boundary(obj, smooth_edge)
     if bumps:
@@ -657,12 +675,21 @@ def shell(source, name, material, keep, offset=0.02, thickness=0.012, bumps=None
         hem = _edge_trim(obj, name + "Trim", trim, trim_radius)
     me.materials.clear()
     me.materials.append(material)
+    obj.data.update()
     if thickness > 0:
         sol = obj.modifiers.new("thick", 'SOLIDIFY')
         sol.thickness = thickness
         sol.offset = 1.0
         obj = bake_modifiers(obj, material)
     return (obj, hem) if trim is not None else obj
+
+
+def _near_keep(co, keep, r=0.03):
+    """True if any point within r of co is kept (so a margin survives the first cut)."""
+    for d in ((r, 0, 0), (-r, 0, 0), (0, r, 0), (0, -r, 0), (0, 0, r), (0, 0, -r)):
+        if keep(co + Vector(d)):
+            return True
+    return False
 
 
 def _boundary_loops(bm):
@@ -1280,3 +1307,24 @@ def _hair_ribbon(bm, path, tree, width):
         if prev:
             bm.faces.new((prev[0], prev[1], b, a))
         prev = (a, b)
+
+
+def strap(name, points, width, thickness, material, facing=(0, -1, 0)):
+    """A flat leather strap following a path of points: one smooth band,
+    `width` wide, lying flat with its face pointing roughly `facing`."""
+    pts = [Vector(p) for p in points]
+    face = Vector(facing).normalized()
+    bm = bmesh.new()
+    prev = None
+    n = len(pts)
+    for k, p in enumerate(pts):
+        d = (pts[min(k + 1, n - 1)] - pts[max(k - 1, 0)]).normalized()
+        side = d.cross(face).normalized() * (width / 2)
+        a, b = bm.verts.new(p + side), bm.verts.new(p - side)
+        if prev:
+            bm.faces.new((prev[0], prev[1], b, a))
+        prev = (a, b)
+    obj = _finish(bm, name, material, smooth=True)
+    sol = obj.modifiers.new("thick", 'SOLIDIFY')
+    sol.thickness = thickness
+    return bake_modifiers(obj, material)
