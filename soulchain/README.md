@@ -21,6 +21,11 @@ Bodies are sculpted with muscle definition (pecs, abs, shoulders, arms,
 legs) and armour/clothing is shaped to the body. All four share **one skeleton**, so every animation works on every hero.
 Animations: Idle, Run, Attack, Attack2, Cast, Hit, Death.
 
+### Art style: chunky low-poly
+`chainwarden_lp` is the chosen style: bold faceted shapes, flat dark colours,
+one glowing accent; the soul chains stay detailed. (The detailed
+`chainwarden` is kept for reference.)
+
 ### Concept: The Chainwarden (dark world)
 `chainwarden` is a weathered wandering ranger for a survivors-style game in
 a world where evil has taken over: long hooded travel cloak, shoulder-length

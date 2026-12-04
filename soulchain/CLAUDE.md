@@ -1,5 +1,8 @@
 # Notes for Claude (Soul Chain, the new project)
 
+## ART STYLE (decided): CHUNKY LOW-POLY
+New characters use the chunky low-poly style of `build_chainwarden_lp()`: blocky `skin_body(subdiv=1)` body with bold proportions, faceted shapes (low segment counts, `kit.flat_shade()`), flat dark colours, ONE glowing accent. Hair = a faceted cap + a few big locks on hair chains (no strands); beard = faceted block; hands = gloved fist blocks around the grip (finger bones still exist). The glowing SOUL CHAINS stay fully detailed (`kit.chain`, kept smooth). The detailed `chainwarden` is kept for reference only.
+
 ## STANDING RULES for every model change and every new model (owner's request)
 1. Full skeleton: body bones + finger bones (thumb + 4 fingers, 3 joints each; automatic via `kit.build_armature`). Set `P["grips"]` to the hands that hold something.
 2. Every cloak, cape, coat panel, skirt, hanging cloth, hair lock and hanging chain gets its own bone chain (`kit.cloak_chains` / `kit.chain_bones`, named `Cloth_<Chain>_<i>`) and is skinned ONLY to that chain. `HeroRig.setup(hero)` (scripts/hero_rig.gd) gives them spring physics + body collisions in Godot; tune feel in `HeroRig.STYLES`.

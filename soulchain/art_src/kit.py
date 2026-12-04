@@ -504,13 +504,12 @@ def export_glb(path):
 # ---------------------------------------------------------------------------
 
 def cloak(name, material, top=1.44, length=0.9, top_w=0.17, bottom_w=0.27, y0=0.1, curve=0.07,
-          folds=5, fold_depth=0.025, ragged=0.0, thickness=0.012, x_shift=0.0, tilt=0.06, seed=1):
+          folds=5, fold_depth=0.025, ragged=0.0, thickness=0.012, x_shift=0.0, tilt=0.06, seed=1, cols=28, rows=14):
     """A hanging cape behind the body: narrow at the shoulders, wider at the
     hem, curved around the back, with vertical folds that deepen toward the
     bottom. ragged > 0 cuts a torn, uneven hem (for rangers and rogues)."""
     import random
     rnd = random.Random(seed)
-    cols, rows = 28, 14
     hem = [0.0] * (cols + 1)
     if ragged > 0:
         for i in range(cols + 1):
@@ -1328,3 +1327,12 @@ def strap(name, points, width, thickness, material, facing=(0, -1, 0)):
     sol = obj.modifiers.new("thick", 'SOLIDIFY')
     sol.thickness = thickness
     return bake_modifiers(obj, material)
+
+
+
+def flat_shade(objs):
+    """Low-poly look: every face shows as a flat facet."""
+    for o in objs:
+        if o.type == 'MESH':
+            for poly in o.data.polygons:
+                poly.use_smooth = False
